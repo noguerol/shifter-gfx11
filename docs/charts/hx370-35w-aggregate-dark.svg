@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img">
+<title>Multi-slot aggregate decode throughput on HX 370 (35 W)</title>
+<desc>Bar chart of aggregate multi-slot decode throughput B=2, B=3 and B=4 with per-slot speed and speedup against the single-slot code mean, plus speculative conditional reference.</desc>
+<rect x="0.5" y="0.5" width="959.0" height="539.0" fill="#0d1117" stroke="#30363d" stroke-width="1" rx="12.0"/>
+<text x="26.0" y="34.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#e6edf3" text-anchor="start">Multi-slot aggregate decode throughput on HX 370 (35 W)</text>
+<text x="26.0" y="55.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#8b949e" text-anchor="start">Direct decode_batch steady-state · aggregate = tokens/s across all active slots · per-slot speed and speedup vs single-slot code mean</text>
+<rect x="26.0" y="75.0" width="11.0" height="11.0" fill="#58a6ff" stroke="#30363d" stroke-width="1" rx="2.5"/>
+<text x="42.0" y="84.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.2" font-weight="500" fill="#8b949e" text-anchor="start">aggregate decode throughput (tokens/s summed across slots)</text>
+<line x1="466.0" y1="84.0" x2="488.0" y2="84.0" stroke="#cf222e" stroke-width="2" stroke-dasharray="5 3"/>
+<text x="494.0" y="84.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.2" font-weight="500" fill="#8b949e" text-anchor="start">single-slot code mean reference</text>
+<line x1="150.0" y1="380.0" x2="912.0" y2="380.0" stroke="#30363d" stroke-width="1.4"/>
+<text x="140.0" y="384.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">0</text>
+<line x1="150.0" y1="335.0" x2="912.0" y2="335.0" stroke="#30363d" stroke-width="1"/>
+<text x="140.0" y="339.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">20</text>
+<line x1="150.0" y1="290.0" x2="912.0" y2="290.0" stroke="#30363d" stroke-width="1"/>
+<text x="140.0" y="294.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">40</text>
+<line x1="150.0" y1="245.0" x2="912.0" y2="245.0" stroke="#30363d" stroke-width="1"/>
+<text x="140.0" y="249.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">60</text>
+<line x1="150.0" y1="200.0" x2="912.0" y2="200.0" stroke="#30363d" stroke-width="1"/>
+<text x="140.0" y="204.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">80</text>
+<line x1="150.0" y1="155.0" x2="912.0" y2="155.0" stroke="#30363d" stroke-width="1"/>
+<text x="140.0" y="159.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">100</text>
+<line x1="150.0" y1="110.0" x2="912.0" y2="110.0" stroke="#30363d" stroke-width="1"/>
+<text x="140.0" y="114.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">120</text>
+<rect x="222.0" y="234.9" width="110.0" height="145.1" fill="#58a6ff" stroke="#30363d" stroke-width="1" rx="4.0"/>
+<text x="277.0" y="210.9" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="700" fill="#e6edf3" text-anchor="middle">64.5 tok/s</text>
+<text x="277.0" y="224.9" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="600" fill="#79c0ff" text-anchor="middle">1.01× vs code</text>
+<text x="277.0" y="403.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e6edf3" text-anchor="middle">B=2</text>
+<text x="277.0" y="419.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#8b949e" text-anchor="middle">per-slot 32.3 tok/s</text>
+<rect x="476.0" y="194.4" width="110.0" height="185.6" fill="#58a6ff" stroke="#30363d" stroke-width="1" rx="4.0"/>
+<text x="531.0" y="170.4" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="700" fill="#e6edf3" text-anchor="middle">82.5 tok/s</text>
+<text x="531.0" y="184.4" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="600" fill="#79c0ff" text-anchor="middle">1.29× vs code</text>
+<text x="531.0" y="403.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e6edf3" text-anchor="middle">B=3</text>
+<text x="531.0" y="419.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#8b949e" text-anchor="middle">per-slot 27.5 tok/s</text>
+<rect x="730.0" y="180.4" width="110.0" height="199.6" fill="#58a6ff" stroke="#30363d" stroke-width="1" rx="4.0"/>
+<text x="785.0" y="156.4" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="700" fill="#e6edf3" text-anchor="middle">88.7 tok/s</text>
+<text x="785.0" y="170.4" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="600" fill="#79c0ff" text-anchor="middle">1.39× vs code</text>
+<text x="785.0" y="403.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e6edf3" text-anchor="middle">B=4</text>
+<text x="785.0" y="419.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#8b949e" text-anchor="middle">per-slot 22.2 tok/s</text>
+<line x1="150.0" y1="236.5" x2="912.0" y2="236.5" stroke="#cf222e" stroke-width="2" stroke-dasharray="5 3"/>
+<text x="908.0" y="229.5" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.4" font-weight="600" fill="#cf222e" text-anchor="end">single-slot code mean 63.8 tok/s</text>
+<text x="150.0" y="430.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="500" fill="#8b949e" text-anchor="start">Speculative verify @100% acceptance (conditional, not expected throughput): B2K2 102.3 · B2K3 108.1 · B4K1 108.6 tok/s</text>
+<text x="26.0" y="462.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">Direct decode_batch steady-state at 35 W, median of 12 rounds; aggregate tokens/s = sum of tokens from all active slots per second; per-slot = aggregate / B.</text>
+<text x="26.0" y="479.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">Reference line: single-slot code mean 63.8 tok/s (HTTP 12 samples/task); single-slot prose 56.3 and copy 107.8 tok/s.</text>
+<text x="26.0" y="496.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">Scaling is memory-bandwidth limited: B=2 64.5 (1.01×), B=3 82.5 (1.29×), B=4 88.7 (1.39×); per-slot drops 32.3 → 27.5 → 22.2 tok/s.</text>
+<text x="26.0" y="513.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">HTTP multi-slot end-to-end wall time includes cold prefill and staggered turns; it is not decode throughput and is not used in this chart.</text>
+</svg>

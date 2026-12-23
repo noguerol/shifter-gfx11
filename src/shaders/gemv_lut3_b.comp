@@ -1,0 +1,120 @@
+#version 460
+// 3.25 bpw total (3.0 bpw Lloyd-Max LUT-8 codes + BF16 scale per 64-weight group).
+// Zero subgroupShuffle, zero 64-bit shifts, exact compile-time T (no t < cnt branches!).
+// Branchless compile-time 3-bit unpack across w0, w1, w2 (96 bits per 32 weights).
+// Codebook: int8 {-127, -79, -45, -14, +14, +45, +79, +127} in two uint32 registers.
+// Layout: codes [rows][(K/32)*3] uint32 (12 B per 32-weight sub-block), scaleOut [rows][K/64] bf16.
+#include "common.glsl"
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 128) in;
+layout(constant_id = 0) const uint EXACT_T = 1;
+
+layout(push_constant, scalar) uniform P {
+  uint64_t w, a8, scaleOut, out_, actExp, cntBuf, offBuf;
+  uint K, rowsPerExpert, a8Stride, outStride, T;
+} p;
+
+const uint LUT_LO = 0xF2D3B181u; // int8 {-127, -79, -45, -14}
+const uint LUT_HI = 0x7F4F2D0Eu; // int8 { +14, +45, +79, +127}
+
+uint lut8_byte(uint c) {
+  uint tbl = ((c & 4u) != 0u) ? LUT_HI : LUT_LO;
+  return (tbl >> ((c & 3u) << 3u)) & 0xFFu;
+}
+
+int lut8_int(uint c) {
+  int v = int(lut8_byte(c));
+  return v >= 128 ? v - 256 : v;
+}
+
+uint pack4_lut8(uint c0, uint c1, uint c2, uint c3) {
+  return lut8_byte(c0)
+       | (lut8_byte(c1) << 8u)
+       | (lut8_byte(c2) << 16u)
+       | (lut8_byte(c3) << 24u);
+}
+
+// Sparse path helper (runtime j)
+uint code32_at(uint w0, uint w1, uint w2, uint j) {
+  uint bit = j * 3u;
+  uint wi = bit >> 5u;
+  uint bo = bit & 31u;
+  uint lo = (wi == 0u) ? w0 : ((wi == 1u) ? w1 : w2);
+  uint c = lo >> bo;
+  if (bo + 3u > 32u) {
+    uint hi = (wi == 0u) ? w1 : w2;
+    c |= hi << (32u - bo);
+  }
+  return c & 7u;
+}
+
+void main() {
+  uint lane = gl_SubgroupInvocationID;
+  uint r = gl_WorkGroupID.x * 4u + gl_SubgroupID;
+  if (r >= p.rowsPerExpert) return;
+
+  uint subBlocks = p.K >> 5u; // 32 weights per sub-block = 3 uint32 words
+  uint groups64 = p.K >> 6u;
+  U32 W = U32(p.w + uint64_t(r) * (subBlocks * 3u) * 4u);
+  uint64_t scBase = p.scaleOut + uint64_t(r) * groups64 * 2u;
+
+  float acc[EXACT_T];
+  [[unroll]] for (uint t = 0u; t < EXACT_T; ++t) acc[t] = 0.0;
+
+  for (uint sb = lane; sb < subBlocks; sb += 32u) {
+    uint w0 = W.v[sb * 3u];
+    uint w1 = W.v[sb * 3u + 1u];
+    uint w2 = W.v[sb * 3u + 2u];
+    float sg = bf16_at(scBase, sb >> 1u);
+
+    // Exact branchless bit extraction for all 32 3-bit codes in (w0, w1, w2):
+    // j=0..9 in w0; j=10 spans w0[31:30]|w1[0]; j=11..20 in w1[30:1]; j=21 spans w1[31]|w2[1:0]; j=22..31 in w2[31:2]
+    int q0 = int(pack4_lut8(w0 & 7u,         (w0 >> 3u) & 7u,  (w0 >> 6u) & 7u,  (w0 >> 9u) & 7u));
+    int q1 = int(pack4_lut8((w0 >> 12u) & 7u,(w0 >> 15u) & 7u, (w0 >> 18u) & 7u, (w0 >> 21u) & 7u));
+    int q2 = int(pack4_lut8((w0 >> 24u) & 7u,(w0 >> 27u) & 7u, ((w0 >> 30u) | (w1 << 2u)) & 7u, (w1 >> 1u) & 7u));
+    int q3 = int(pack4_lut8((w1 >> 4u) & 7u, (w1 >> 7u) & 7u,  (w1 >> 10u) & 7u, (w1 >> 13u) & 7u));
+    int q4 = int(pack4_lut8((w1 >> 16u) & 7u,(w1 >> 19u) & 7u, (w1 >> 22u) & 7u, (w1 >> 25u) & 7u));
+    int q5 = int(pack4_lut8((w1 >> 28u) & 7u,((w1 >> 31u) | (w2 << 1u)) & 7u, (w2 >> 2u) & 7u, (w2 >> 5u) & 7u));
+    int q6 = int(pack4_lut8((w2 >> 8u) & 7u, (w2 >> 11u) & 7u, (w2 >> 14u) & 7u, (w2 >> 17u) & 7u));
+    int q7 = int(pack4_lut8((w2 >> 20u) & 7u,(w2 >> 23u) & 7u, (w2 >> 26u) & 7u, (w2 >> 29u) & 7u));
+
+    [[unroll]] for (uint t = 0u; t < EXACT_T; ++t) {
+      V4U X4 = V4U(p.a8 + uint64_t(t) * p.a8Stride + A8_CODES);
+      uvec4 x0 = X4.v[sb * 2u];
+      uvec4 x1 = X4.v[sb * 2u + 1u];
+      int d = dotPacked4x8EXT(q0, int(x0.x))
+            + dotPacked4x8EXT(q1, int(x0.y))
+            + dotPacked4x8EXT(q2, int(x0.z))
+            + dotPacked4x8EXT(q3, int(x0.w))
+            + dotPacked4x8EXT(q4, int(x1.x))
+            + dotPacked4x8EXT(q5, int(x1.y))
+            + dotPacked4x8EXT(q6, int(x1.z))
+            + dotPacked4x8EXT(q7, int(x1.w));
+      acc[t] = fma(float(d), sg, acc[t]);
+    }
+  }
+
+  [[unroll]] for (uint t = 0u; t < EXACT_T; ++t) {
+    float aSum = subgroupAdd(acc[t]);
+    uint64_t a8 = p.a8 + uint64_t(t) * p.a8Stride;
+    uint n = U32(a8).v[1];
+    float sparse = 0.0;
+    if (n != 0u) {
+      for (uint j = lane; j < n; j += 32u) {
+        uint c = U32(a8).v[2u + j];
+        uint sb = c >> 5u;
+        uint w0 = W.v[sb * 3u];
+        uint w1 = W.v[sb * 3u + 1u];
+        uint w2 = W.v[sb * 3u + 2u];
+        uint code = code32_at(w0, w1, w2, c & 31u);
+        float sg = bf16_at(scBase, c >> 6u);
+        sparse += (float(lut8_int(code)) * sg) * F32(a8).v[34u + j];
+      }
+      sparse = subgroupAdd(sparse);
+    }
+    if (lane == 0u) {
+      float sc = F32(a8).v[0];
+      F32(p.out_ + uint64_t(t) * p.outStride * 4u).v[r] = aSum * sc + sparse;
+    }
+  }
+}

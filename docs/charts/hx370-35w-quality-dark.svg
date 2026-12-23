@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="510" viewBox="0 0 960 510" role="img">
+<title>Quality on the small release eval</title>
+<desc>Grouped bar chart of quality evaluation accuracy on MMLU-300, GSM8K-100 and the combined 400-question sample for shifter-gfx11, stock shifter-780m and vanilla llama.cpp, with 95% Wilson confidence intervals.</desc>
+<rect x="0.5" y="0.5" width="959.0" height="509.0" fill="#0d1117" stroke="#30363d" stroke-width="1" rx="12.0"/>
+<text x="26.0" y="34.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#e6edf3" text-anchor="start">Quality on the small release eval</text>
+<text x="26.0" y="55.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#8b949e" text-anchor="start">Percent correct (higher is better) · MMLU-300 · GSM8K-100 · Combined 400 · greedy, no thinking · whiskers = 95% Wilson CI</text>
+<rect x="26.0" y="72.0" width="11.0" height="11.0" fill="#58a6ff" rx="2.5"/>
+<text x="42.0" y="81.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#8b949e" text-anchor="start">shifter-gfx11 (this fork)</text>
+<rect x="226.5" y="72.0" width="11.0" height="11.0" fill="#d29922" rx="2.5"/>
+<text x="242.5" y="81.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#8b949e" text-anchor="start">shifter-780m (stock)</text>
+<rect x="394.5" y="72.0" width="11.0" height="11.0" fill="#8b949e" rx="2.5"/>
+<text x="410.5" y="81.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#8b949e" text-anchor="start">llama.cpp b13327 (vanilla)</text>
+<line x1="74.0" y1="388.0" x2="924.0" y2="388.0" stroke="#30363d" stroke-width="1.4"/>
+<text x="64.0" y="392.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">0%</text>
+<line x1="74.0" y1="336.4" x2="924.0" y2="336.4" stroke="#30363d" stroke-width="1"/>
+<text x="64.0" y="340.4" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">20%</text>
+<line x1="74.0" y1="284.7" x2="924.0" y2="284.7" stroke="#30363d" stroke-width="1"/>
+<text x="64.0" y="288.7" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">40%</text>
+<line x1="74.0" y1="233.1" x2="924.0" y2="233.1" stroke="#30363d" stroke-width="1"/>
+<text x="64.0" y="237.1" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">60%</text>
+<line x1="74.0" y1="181.5" x2="924.0" y2="181.5" stroke="#30363d" stroke-width="1"/>
+<text x="64.0" y="185.5" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">80%</text>
+<line x1="74.0" y1="129.8" x2="924.0" y2="129.8" stroke="#30363d" stroke-width="1"/>
+<text x="64.0" y="133.8" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">100%</text>
+<text x="215.7" y="412.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#e6edf3" text-anchor="middle">MMLU-300</text>
+<text x="215.7" y="427.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="400" fill="#8b949e" text-anchor="middle">multiple choice</text>
+<rect x="127.7" y="186.6" width="54.0" height="201.4" fill="#58a6ff" rx="3.0"/>
+<line x1="154.7" y1="175.5" x2="154.7" y2="199.6" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="149.7" y1="175.5" x2="159.7" y2="175.5" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="149.7" y1="199.6" x2="159.7" y2="199.6" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<text x="154.7" y="202.6" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="700" fill="#0d1117" text-anchor="middle">78.0%</text>
+<text x="154.7" y="215.6" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="8.6" font-weight="500" fill="#0d1117" text-anchor="middle">234/300</text>
+<rect x="188.7" y="189.2" width="54.0" height="198.8" fill="#d29922" rx="3.0"/>
+<line x1="215.7" y1="177.8" x2="215.7" y2="202.3" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="210.7" y1="177.8" x2="220.7" y2="177.8" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="210.7" y1="202.3" x2="220.7" y2="202.3" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<text x="215.7" y="205.2" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="700" fill="#0d1117" text-anchor="middle">77.0%</text>
+<text x="215.7" y="218.2" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="8.6" font-weight="500" fill="#0d1117" text-anchor="middle">231/300</text>
+<rect x="249.7" y="193.5" width="54.0" height="194.5" fill="#8b949e" rx="3.0"/>
+<line x1="276.7" y1="181.8" x2="276.7" y2="206.9" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="271.7" y1="181.8" x2="281.7" y2="181.8" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="271.7" y1="206.9" x2="281.7" y2="206.9" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<text x="276.7" y="209.5" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="700" fill="#0d1117" text-anchor="middle">75.3%</text>
+<text x="276.7" y="222.5" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="8.6" font-weight="500" fill="#0d1117" text-anchor="middle">226/300</text>
+<text x="499.0" y="412.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#e6edf3" text-anchor="middle">GSM8K-100</text>
+<text x="499.0" y="427.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="400" fill="#8b949e" text-anchor="middle">arithmetic</text>
+<rect x="411.0" y="140.1" width="54.0" height="247.9" fill="#58a6ff" rx="3.0"/>
+<line x1="438.0" y1="133.9" x2="438.0" y2="155.2" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="433.0" y1="133.9" x2="443.0" y2="133.9" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="433.0" y1="155.2" x2="443.0" y2="155.2" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<text x="438.0" y="156.1" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="700" fill="#0d1117" text-anchor="middle">96.0%</text>
+<text x="438.0" y="169.1" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="8.6" font-weight="500" fill="#0d1117" text-anchor="middle">96/100</text>
+<rect x="472.0" y="137.6" width="54.0" height="250.4" fill="#d29922" rx="3.0"/>
+<line x1="499.0" y1="132.5" x2="499.0" y2="151.6" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="494.0" y1="132.5" x2="504.0" y2="132.5" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="494.0" y1="151.6" x2="504.0" y2="151.6" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<text x="499.0" y="153.6" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="700" fill="#0d1117" text-anchor="middle">97.0%</text>
+<text x="499.0" y="166.6" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="8.6" font-weight="500" fill="#0d1117" text-anchor="middle">97/100</text>
+<rect x="533.0" y="140.1" width="54.0" height="247.9" fill="#8b949e" rx="3.0"/>
+<line x1="560.0" y1="133.9" x2="560.0" y2="155.2" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="555.0" y1="133.9" x2="565.0" y2="133.9" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="555.0" y1="155.2" x2="565.0" y2="155.2" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<text x="560.0" y="156.1" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="700" fill="#0d1117" text-anchor="middle">96.0%</text>
+<text x="560.0" y="169.1" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="8.6" font-weight="500" fill="#0d1117" text-anchor="middle">96/100</text>
+<text x="782.3" y="412.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#e6edf3" text-anchor="middle">Combined 400</text>
+<text x="782.3" y="427.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="400" fill="#8b949e" text-anchor="middle">MMLU + GSM8K</text>
+<rect x="694.3" y="175.0" width="54.0" height="213.0" fill="#58a6ff" rx="3.0"/>
+<line x1="721.3" y1="166.2" x2="721.3" y2="185.4" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="716.3" y1="166.2" x2="726.3" y2="166.2" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="716.3" y1="185.4" x2="726.3" y2="185.4" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<text x="721.3" y="191.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="700" fill="#0d1117" text-anchor="middle">82.5%</text>
+<text x="721.3" y="204.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="8.6" font-weight="500" fill="#0d1117" text-anchor="middle">330/400</text>
+<rect x="755.3" y="176.3" width="54.0" height="211.7" fill="#d29922" rx="3.0"/>
+<line x1="782.3" y1="167.4" x2="782.3" y2="186.8" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="777.3" y1="167.4" x2="787.3" y2="167.4" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="777.3" y1="186.8" x2="787.3" y2="186.8" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<text x="782.3" y="192.3" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="700" fill="#0d1117" text-anchor="middle">82.0%</text>
+<text x="782.3" y="205.3" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="8.6" font-weight="500" fill="#0d1117" text-anchor="middle">328/400</text>
+<rect x="816.3" y="180.2" width="54.0" height="207.8" fill="#8b949e" rx="3.0"/>
+<line x1="843.3" y1="170.9" x2="843.3" y2="190.9" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="838.3" y1="170.9" x2="848.3" y2="170.9" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<line x1="838.3" y1="190.9" x2="848.3" y2="190.9" stroke="#e6edf3" stroke-width="1.2" opacity="0.55"/>
+<text x="843.3" y="196.2" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="700" fill="#0d1117" text-anchor="middle">80.5%</text>
+<text x="843.3" y="209.2" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="8.6" font-weight="500" fill="#0d1117" text-anchor="middle">322/400</text>
+<text x="26.0" y="438.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">All three runtimes evaluated with the same protocol: MMLU-300 (32 tokens, stop newline, strict parser), GSM8K-100 (1024 tokens); greedy, no thinking; raw JSONL + dataset hashes in evals/.</text>
+<text x="26.0" y="455.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">MMLU / GSM8K counts: shifter-gfx11 234/300 + 96/100; shifter-780m 231/300 + 97/100; llama.cpp 226/300 + 96/100 (MMLU trunc 1/1/5; no-fmt 8/6/23).</text>
+<text x="26.0" y="472.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">Small 300/100 sample, indicative only; whiskers = 95% Wilson CI. Agentic smoke suite (10 tool calls + 6 JSON + 6 code edits): all three runtimes score 22/22.</text>
+</svg>

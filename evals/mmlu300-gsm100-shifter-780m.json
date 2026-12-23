@@ -1,0 +1,120 @@
+{
+  "label": "shifter-780m",
+  "timestamp_utc": "2026-12-23T00:59:37.611614+00:00",
+  "server_url": "http://127.0.0.1:8081/v1",
+  "model": "qwen4",
+  "seed": 1234,
+  "dataset_files": {
+    "mmlu": [
+      {
+        "path": "mmlu/all/test-00000-of-00001.parquet",
+        "bytes": 3504718,
+        "sha256": "74a41822ce7d3def56e1682f958469c04642a5336a5ce912fa375fdb90fb25d7"
+      }
+    ],
+    "gsm8k": [
+      {
+        "path": "gsm8k/main/test-00000-of-00001.parquet",
+        "bytes": 419088,
+        "sha256": "ee7b8da9e381df27b9e3f7758a159ab2bdaa4dbaa910546cbbc47e0cb44e4f59"
+      }
+    ]
+  },
+  "mmlu_shards": 1,
+  "mmlu_n": 300,
+  "mmlu_correct": 231,
+  "mmlu": 0.77,
+  "mmlu_ci95": [
+    71.91,
+    81.4
+  ],
+  "mmlu_trunc": 1,
+  "mmlu_no_fmt": 6,
+  "mmlu_max_tokens": 32,
+  "mmlu_stop": [
+    "\n"
+  ],
+  "mmlu_prompt_tokens": 44194,
+  "mmlu_completion_tokens": 700,
+  "mmlu_seconds": 159,
+  "gsm_shards": 1,
+  "gsm_n": 100,
+  "gsm_correct": 97,
+  "gsm": 0.97,
+  "gsm_ci95": [
+    91.55,
+    98.97
+  ],
+  "gsm_trunc": 0,
+  "gsm_no_fmt": 0,
+  "gsm_max_tokens": 1024,
+  "gsm_prompt_tokens": 10569,
+  "gsm_completion_tokens": 17714,
+  "gsm_seconds": 350,
+  "combined_correct": 328,
+  "combined_n": 400,
+  "combined": 0.82,
+  "combined_ci95": [
+    77.94,
+    85.46
+  ],
+  "raw_path": "evals/mmlu300-gsm100-shifter-780m.raw.jsonl",
+  "mmlu_by_subject": {
+    "abstract_algebra": "2/3",
+    "anatomy": "0/1",
+    "astronomy": "4/4",
+    "business_ethics": "1/1",
+    "clinical_knowledge": "6/8",
+    "college_biology": "4/5",
+    "college_chemistry": "1/1",
+    "college_computer_science": "3/4",
+    "college_mathematics": "2/4",
+    "college_medicine": "4/5",
+    "college_physics": "2/4",
+    "computer_security": "3/3",
+    "conceptual_physics": "2/4",
+    "econometrics": "4/4",
+    "electrical_engineering": "2/2",
+    "elementary_mathematics": "6/8",
+    "formal_logic": "3/4",
+    "global_facts": "0/1",
+    "high_school_biology": "6/8",
+    "high_school_chemistry": "2/4",
+    "high_school_computer_science": "2/2",
+    "high_school_european_history": "4/4",
+    "high_school_geography": "4/5",
+    "high_school_government_and_politics": "1/1",
+    "high_school_macroeconomics": "6/6",
+    "high_school_mathematics": "3/6",
+    "high_school_microeconomics": "5/5",
+    "high_school_physics": "2/2",
+    "high_school_psychology": "13/13",
+    "high_school_statistics": "3/3",
+    "high_school_us_history": "7/8",
+    "high_school_world_history": "1/1",
+    "human_aging": "3/5",
+    "human_sexuality": "2/2",
+    "international_law": "3/6",
+    "logical_fallacies": "2/3",
+    "machine_learning": "1/2",
+    "management": "2/2",
+    "marketing": "5/6",
+    "medical_genetics": "0/1",
+    "miscellaneous": "20/21",
+    "moral_disputes": "5/7",
+    "moral_scenarios": "4/14",
+    "nutrition": "8/9",
+    "philosophy": "2/2",
+    "prehistory": "3/3",
+    "professional_accounting": "5/5",
+    "professional_law": "17/29",
+    "professional_medicine": "1/1",
+    "professional_psychology": "14/17",
+    "public_relations": "1/1",
+    "security_studies": "10/10",
+    "sociology": "6/6",
+    "us_foreign_policy": "2/2",
+    "virology": "3/7",
+    "world_religions": "4/5"
+  }
+}

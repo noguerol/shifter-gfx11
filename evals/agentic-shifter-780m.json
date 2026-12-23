@@ -1,0 +1,30 @@
+{
+  "label": "agentic-shifter-780m",
+  "timestamp_utc": "2026-12-23T01:00:00.877087+00:00",
+  "server_url": "http://127.0.0.1:8081/v1",
+  "model": "qwen4",
+  "tool_calls": {
+    "n": 10,
+    "correct": 10,
+    "ok": 1.0,
+    "avg_s": 1.081
+  },
+  "json_schema": {
+    "n": 6,
+    "correct": 6,
+    "ok": 1.0,
+    "avg_s": 0.73
+  },
+  "code_edit": {
+    "n": 6,
+    "correct": 6,
+    "ok": 1.0,
+    "avg_s": 0.829
+  },
+  "total": {
+    "n": 22,
+    "correct": 22,
+    "ok": 1.0
+  },
+  "raw_path": "evals/agentic-shifter-780m.raw.jsonl"
+}

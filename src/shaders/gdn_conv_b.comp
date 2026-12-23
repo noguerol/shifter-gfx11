@@ -1,0 +1,82 @@
+#version 460
+// Parallel, barrier-free 1D depthwise conv (width 4) + SiLU + Q/K L2 norm over
+// T tokens. One 256-thread (8-wave) workgroup per 128-channel head (64 WGs =
+// 512 waves across 12 CUs). Each wave32 owns a contiguous slice [tStart, tEnd)
+// of tokens, holding 4 channels/lane (vec4) and sliding h0, h1, h2 in registers
+// so each token needs only 1 coalesced 128-bit F4 load + 1 F4 store, and Q/K
+// L2 norm reduces in-wave via subgroupAdd with zero barriers in the T loop.
+#include "common.glsl"
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 256) in;
+layout(constant_id = 0) const uint OUT_FP16 = 0;
+layout(constant_id = 1) const uint IN_FP16 = 0;
+layout(push_constant, scalar) uniform P {
+  uint64_t x, w, ring, y, ringOut;
+  uint C, qkHeads, dk, T, xStride;
+  float eps;
+} p;
+
+vec4 bf16x4(uvec2 s) {
+  return vec4(uintBitsToFloat(s.x << 16), uintBitsToFloat(s.x & 0xFFFF0000u),
+              uintBitsToFloat(s.y << 16), uintBitsToFloat(s.y & 0xFFFF0000u));
+}
+
+vec4 load_x(uint t, uint c4) {
+  if (IN_FP16 != 0u) {
+    uvec2 xp = V2U(p.x + uint64_t(t) * p.xStride * 2).v[c4];
+    return vec4(unpackHalf2x16(xp.x), unpackHalf2x16(xp.y));
+  }
+  return F4(p.x + uint64_t(t) * p.xStride * 4).v[c4];
+}
+
+void main() {
+  uint head = gl_WorkGroupID.x;
+  uint sg = gl_SubgroupID, lane = gl_SubgroupInvocationID;
+  uint c4 = head * 32u + lane;
+  uint C4 = p.C >> 2;
+  uint xS4 = p.xStride >> 2;
+
+  vec4 w0 = bf16x4(V2U(p.w).v[c4]);
+  vec4 w1 = bf16x4(V2U(p.w + uint64_t(p.C) * 2).v[c4]);
+  vec4 w2 = bf16x4(V2U(p.w + uint64_t(p.C) * 4).v[c4]);
+  vec4 w3 = bf16x4(V2U(p.w + uint64_t(p.C) * 6).v[c4]);
+
+  uint tStart = (sg * p.T) >> 3;
+  uint tEnd = ((sg + 1u) * p.T) >> 3;
+  F4 R4 = F4(p.ring);
+
+  vec4 h0 = vec4(0.0), h1 = vec4(0.0), h2 = vec4(0.0);
+  if (tStart < tEnd) {
+    h0 = (tStart >= 3u) ? load_x(tStart - 3u, c4) : R4.v[tStart * C4 + c4];
+    h1 = (tStart >= 2u) ? load_x(tStart - 2u, c4) : R4.v[(tStart + 1u) * C4 + c4];
+    h2 = (tStart >= 1u) ? load_x(tStart - 1u, c4) : R4.v[(tStart + 2u) * C4 + c4];
+  }
+
+  // Ensure all waves finish reading ring before wave 7 updates it at the end.
+  barrier();
+
+  bool isQK = head < 2u * p.qkHeads;
+  float qScale = head < p.qkHeads ? inversesqrt(float(p.dk)) : 1.0;
+
+  for (uint t = tStart; t < tEnd; ++t) {
+    vec4 xc = load_x(t, c4);
+    vec4 u = fma(w3, xc, fma(w2, h2, fma(w1, h1, w0 * h0)));
+    vec4 o = u / (vec4(1.0) + exp(-u));
+    h0 = h1; h1 = h2; h2 = xc;
+    if (isQK) {
+      float tot = subgroupAdd(dot(o, o));
+      o *= inversesqrt(tot + p.eps) * qScale;
+    }
+    if (OUT_FP16 != 0u)
+      V2U(p.y + uint64_t(t) * p.C * 2).v[c4] = uvec2(packHalf2x16(o.xy), packHalf2x16(o.zw));
+    else
+      F4(p.y + uint64_t(t) * p.C * 4).v[c4] = o;
+  }
+
+  if (sg == 7u && tStart < tEnd) {
+    F4 RO = F4(p.ringOut != 0 ? p.ringOut : p.ring);
+    RO.v[c4] = h0;
+    RO.v[C4 + c4] = h1;
+    RO.v[2u * C4 + c4] = h2;
+  }
+}

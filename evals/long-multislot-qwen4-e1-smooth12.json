@@ -1,0 +1,211 @@
+{
+  "label": "qwen4-e1-smooth12",
+  "task": "multislot_long_l4",
+  "date": "2026-12-23",
+  "hardware": "HX 370 32GB / Radeon 890M 35W",
+  "engine": "current release (resident 14.03GiB; HX_MULTI_BATCH_LONG=1)",
+  "profiles": {
+    "32gb_2x128k": {
+      "slots": 2,
+      "context_target": 128000,
+      "prompt_tokens": [
+        127905,
+        127906
+      ],
+      "wall_s": 298.45,
+      "ok": 2,
+      "code_ok": 0,
+      "rows": [
+        {
+          "idx": 0,
+          "ok": true,
+          "prompt_tokens": 127905,
+          "completion_tokens": 1,
+          "latency_s": 298.42,
+          "found_code": false,
+          "error": null
+        },
+        {
+          "idx": 1,
+          "ok": true,
+          "prompt_tokens": 127906,
+          "completion_tokens": 1,
+          "latency_s": 298.39,
+          "found_code": false,
+          "error": null
+        }
+      ],
+      "after": {
+        "allocated_bytes": 16343721728,
+        "device_local_free_bytes": 5958721536,
+        "kv_qsa_committed_bytes": 1281032192,
+        "mem_budget_mib_cfg": 0,
+        "serve_state": {
+          "pinned_slots": 0,
+          "parked_sessions": 0,
+          "disk_pins": 4,
+          "active_snapshots": 0,
+          "prompt_snapshot": false
+        },
+        "mem_available_mib": 10753.9140625
+      }
+    },
+    "32gb_4x64k": {
+      "slots": 4,
+      "context_target": 64000,
+      "prompt_tokens": [
+        63911,
+        63905,
+        63906,
+        63907
+      ],
+      "wall_s": 295.08,
+      "ok": 4,
+      "code_ok": 2,
+      "rows": [
+        {
+          "idx": 0,
+          "ok": true,
+          "prompt_tokens": 63911,
+          "completion_tokens": 32,
+          "latency_s": 158.25,
+          "found_code": false,
+          "error": null
+        },
+        {
+          "idx": 1,
+          "ok": true,
+          "prompt_tokens": 63905,
+          "completion_tokens": 32,
+          "latency_s": 158.23,
+          "found_code": false,
+          "error": null
+        },
+        {
+          "idx": 2,
+          "ok": true,
+          "prompt_tokens": 63906,
+          "completion_tokens": 7,
+          "latency_s": 295.03,
+          "found_code": true,
+          "error": null
+        },
+        {
+          "idx": 3,
+          "ok": true,
+          "prompt_tokens": 63907,
+          "completion_tokens": 7,
+          "latency_s": 295.01,
+          "found_code": true,
+          "error": null
+        }
+      ],
+      "after": {
+        "allocated_bytes": 16366593792,
+        "device_local_free_bytes": 5935849472,
+        "kv_qsa_committed_bytes": 642318336,
+        "mem_budget_mib_cfg": 0,
+        "serve_state": {
+          "pinned_slots": 0,
+          "parked_sessions": 0,
+          "disk_pins": 4,
+          "active_snapshots": 0,
+          "prompt_snapshot": false
+        },
+        "mem_available_mib": 9825.9609375
+      }
+    },
+    "cap_2x64k": {
+      "slots": 2,
+      "context_target": 64000,
+      "prompt_tokens": [
+        63922,
+        63922
+      ],
+      "wall_s": 142.5,
+      "ok": 2,
+      "code_ok": 2,
+      "rows": [
+        {
+          "idx": 0,
+          "ok": true,
+          "prompt_tokens": 63922,
+          "completion_tokens": 7,
+          "latency_s": 142.48,
+          "found_code": true,
+          "error": null
+        },
+        {
+          "idx": 1,
+          "ok": true,
+          "prompt_tokens": 63922,
+          "completion_tokens": 6,
+          "latency_s": 142.45,
+          "found_code": true,
+          "error": null
+        }
+      ],
+      "after": {
+        "allocated_bytes": 16234276608,
+        "device_local_free_bytes": 6068166656,
+        "kv_qsa_committed_bytes": 642318336,
+        "mem_budget_mib_cfg": 17920,
+        "serve_state": {
+          "pinned_slots": 0,
+          "parked_sessions": 0,
+          "disk_pins": 4,
+          "active_snapshots": 0,
+          "prompt_snapshot": false
+        },
+        "mem_available_mib": 10816.87890625
+      }
+    },
+    "cap_1x128k": {
+      "slots": 1,
+      "context_target": 128000,
+      "prompt_tokens": [
+        127918
+      ],
+      "wall_s": 128.98,
+      "ok": 1,
+      "code_ok": 1,
+      "rows": [
+        {
+          "idx": 0,
+          "ok": true,
+          "prompt_tokens": 127918,
+          "completion_tokens": 7,
+          "latency_s": 128.95,
+          "found_code": true,
+          "error": null
+        }
+      ],
+      "after": {
+        "allocated_bytes": 16872990464,
+        "device_local_free_bytes": 5429452800,
+        "kv_qsa_committed_bytes": 1281032192,
+        "mem_budget_mib_cfg": 17920,
+        "serve_state": {
+          "pinned_slots": 0,
+          "parked_sessions": 0,
+          "disk_pins": 4,
+          "active_snapshots": 0,
+          "prompt_snapshot": false
+        },
+        "mem_available_mib": 10223.44140625
+      }
+    },
+    "32gb_1x256k": {
+      "slots": 1,
+      "context_target": 260000,
+      "prompt_tokens": [
+        259921
+      ],
+      "wall_s": 286.21,
+      "ok": 1,
+      "code_ok": 1,
+      "note": "single 256K via mb path with ; allocated 17639171840 bytes, heap free 4663271424"
+    }
+  },
+  "notes": "2x128K/4x64K verified concurrent on 32GB; 1x128K/2x64K verified under simulated 17.5GiB cap (HX_MEM_BUDGET_MIB=17920). Some code checks in first 4x64K/2x128K run hit model prompt-injection refusal; neutral MEMO prompt validated unique code recall in cap tests."
+}

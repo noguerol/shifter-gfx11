@@ -1,0 +1,89 @@
+#version 460
+// Fused DSpark fold_weight GEMV (I8, K=256, LANES=8, 16 rows/WG, LDS-cached X) +
+// (base + corr + foldBias) -> logit softcap -> optional logitsOut write +
+// per-WG (wgMax, wgSumExp, wgIdx) reduction (2x fewer WGs & Pass-2 entries).
+#include "common.glsl"
+#extension GL_KHR_shader_subgroup_clustered : require
+#extension GL_KHR_shader_subgroup_ballot : require
+layout(local_size_x = 128) in;
+
+layout(push_constant, scalar) uniform P {
+  uint64_t w, a8, scaleOut, base, foldBias, logitsOut, wgVal, wgSum, wgIdx;
+  uint K, vocabRows, needPeak;
+  float softcap;
+} p;
+
+shared uvec4 sX[16];
+shared float wVal[16];
+shared uint wIdx[16];
+
+void main() {
+  uint tid = gl_LocalInvocationID.x;
+  uint lane = gl_SubgroupInvocationID;
+  if (tid < 16u) sX[tid] = V4(p.a8 + A8_CODES).v[tid];
+  barrier();
+
+  uint sub = lane >> 3u, l = lane & 7u;
+  uint localRow = gl_SubgroupID * 4u + sub;
+  uint row = gl_WorkGroupID.x * 16u + localRow;
+  bool alive = row < p.vocabRows;
+
+  float x = -1e30;
+  if (alive) {
+    // Hoist scalar row loads before dot products to hide DRAM latency.
+    float preBase = (l == 0u) ? F32(p.base).v[row] : 0.0;
+    float preBias = (l == 0u) ? F32(p.foldBias).v[row] : 0.0;
+    float preScale = (l == 0u) ? bf16_at(p.scaleOut, row) : 0.0;
+
+    uint64_t g = row;
+    V4 W = V4(p.w + g * p.K);
+    uvec4 w0 = W.v[l];
+    uvec4 w1 = W.v[l + 8u];
+    uvec4 x0 = sX[l];
+    uvec4 x1 = sX[l + 8u];
+    int acc = dotPacked4x8EXT(int(w0.x), int(x0.x)) + dotPacked4x8EXT(int(w0.y), int(x0.y)) +
+              dotPacked4x8EXT(int(w0.z), int(x0.z)) + dotPacked4x8EXT(int(w0.w), int(x0.w)) +
+              dotPacked4x8EXT(int(w1.x), int(x1.x)) + dotPacked4x8EXT(int(w1.y), int(x1.y)) +
+              dotPacked4x8EXT(int(w1.z), int(x1.z)) + dotPacked4x8EXT(int(w1.w), int(x1.w));
+    acc = subgroupClusteredAdd(acc, 8u);
+
+    uint n = U32(p.a8).v[1];
+    float sparse = 0.0;
+    if (n != 0u) {
+      for (uint k = l; k < n; k += 8u) {
+        uint c = U32(p.a8).v[2u + k];
+        sparse += float(I8(p.w + g * p.K).v[c]) * F32(p.a8).v[34u + k];
+      }
+      sparse = subgroupClusteredAdd(sparse, 8u);
+    }
+    if (l == 0u) {
+      float s = F32(p.a8).v[0];
+      float corr = (float(acc) * s + sparse) * preScale;
+      float v = preBase + corr + preBias;
+      if (p.softcap > 0.0 && (p.needPeak != 0u || p.logitsOut != 0u))
+        v = p.softcap * tanh(v / p.softcap);
+      if (p.logitsOut != 0u) F32(p.logitsOut).v[row] = v;
+      x = v;
+    }
+  }
+  if (l == 0u) {
+    wVal[localRow] = x;
+    wIdx[localRow] = row;
+  }
+  barrier();
+
+  if (tid < 16u) {
+    float v = wVal[tid];
+    uint idx = wIdx[tid];
+    float mx = subgroupClusteredMax(v, 16u);
+    uvec4 m = subgroupBallot(v == mx);
+    uint bestI = subgroupBroadcast(idx, subgroupBallotFindLSB(m));
+    float sm = (p.needPeak != 0u) ? subgroupClusteredAdd((v > -1e29) ? exp(v - mx) : 0.0, 16u) : 0.0;
+    if (tid == 0u) {
+      uint wg = gl_WorkGroupID.x;
+      F32(p.wgVal).v[wg] = mx;
+      if (p.needPeak != 0u) F32(p.wgSum).v[wg] = sm;
+      U32(p.wgIdx).v[wg] = bestI;
+    }
+  }
+}

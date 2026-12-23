@@ -1,0 +1,177 @@
+{
+  "model": "qwen4-e1-smooth12",
+  "engine": "build/engine",
+  "hardware_note": "Radeon PRO R9700 (RADV NAVI31) test bench; same model/overlays/MTP; memory allocation matches HX 370 logs; prefill/decode absolute tok/s not HX 370",
+  "chunk": 2048,
+  "prompt_tokens": 4096,
+  "gen_tokens": 16,
+  "rows": [
+    {
+      "config": "final",
+      "description": "Final stack: dense SQ3+LUT3, E5-6K routers top-6 mass-preserve, HC I4, QSA top-p, KV Q4, MTP K=4",
+      "returncode": 0,
+      "env_overrides": {},
+      "spec_k": 4,
+      "resident_gib": 15.27,
+      "kv_mib": 308.0,
+      "arenas_gib": 13.6,
+      "prefill_s": 3.891,
+      "prefill_tok_s": 1052.7,
+      "decode_k": 4,
+      "decode_tokens": 15,
+      "decode_s": 0.318,
+      "decode_tok_s": 47.2,
+      "accept": "7/7"
+    },
+    {
+      "config": "no_lut3",
+      "description": "Disable LUT3/dense SQ3 (dense INT8 core path)",
+      "returncode": 0,
+      "env_overrides": {
+        "ENGINE_DENSE_SQ": "0",
+        "HX_LUT3_PACK": null
+      },
+      "spec_k": 4,
+      "resident_gib": 14.72,
+      "kv_mib": 308.0,
+      "arenas_gib": 13.06,
+      "prefill_s": 3.886,
+      "prefill_tok_s": 1054.1,
+      "decode_k": 4,
+      "decode_tokens": 15,
+      "decode_s": 1.023,
+      "decode_tok_s": 14.7,
+      "accept": "0/1"
+    },
+    {
+      "config": "top8",
+      "description": "Top-8 baseline: no top-6, no E5-6K router pack, no mass preserve",
+      "returncode": 0,
+      "env_overrides": {
+        "HX_ROUTER_PACK": null,
+        "HX_SPEC_TOPK": null,
+        "HX_TOPK_MASS_PRESERVE": null
+      },
+      "spec_k": 4,
+      "resident_gib": 15.27,
+      "kv_mib": 308.0,
+      "arenas_gib": 13.6,
+      "prefill_s": 3.86,
+      "prefill_tok_s": 1061.2,
+      "decode_k": 4,
+      "decode_tokens": 15,
+      "decode_s": 0.363,
+      "decode_tok_s": 41.3,
+      "accept": "7/12"
+    },
+    {
+      "config": "top6_orig_routers",
+      "description": "Top-6 with original routers (no E5-6K pack), mass preserve on",
+      "returncode": 0,
+      "env_overrides": {
+        "HX_ROUTER_PACK": null
+      },
+      "spec_k": 4,
+      "resident_gib": 15.27,
+      "kv_mib": 308.0,
+      "arenas_gib": 13.6,
+      "prefill_s": 3.843,
+      "prefill_tok_s": 1065.9,
+      "decode_k": 4,
+      "decode_tokens": 15,
+      "decode_s": 0.351,
+      "decode_tok_s": 42.7,
+      "accept": "7/12"
+    },
+    {
+      "config": "no_mass_preserve",
+      "description": "Top-6 + E5-6K without top-8 mass preservation",
+      "returncode": 0,
+      "env_overrides": {
+        "HX_TOPK_MASS_PRESERVE": null
+      },
+      "spec_k": 4,
+      "resident_gib": 15.27,
+      "kv_mib": 308.0,
+      "arenas_gib": 13.6,
+      "prefill_s": 3.882,
+      "prefill_tok_s": 1055.1,
+      "decode_k": 4,
+      "decode_tokens": 15,
+      "decode_s": 0.319,
+      "decode_tok_s": 47.0,
+      "accept": "7/7"
+    },
+    {
+      "config": "kv_q8",
+      "description": "KV Q8 instead of Q4",
+      "returncode": 0,
+      "env_overrides": {
+        "ENGINE_KV_Q4": null
+      },
+      "spec_k": 4,
+      "resident_gib": 15.27,
+      "kv_mib": 814.0,
+      "arenas_gib": 13.6,
+      "prefill_s": 3.924,
+      "prefill_tok_s": 1044.0,
+      "decode_k": 4,
+      "decode_tokens": 15,
+      "decode_s": 0.355,
+      "decode_tok_s": 42.3,
+      "accept": "7/7"
+    },
+    {
+      "config": "hc_fp16",
+      "description": "Disable HX_HC_UP_I4 (FP16/HC path)",
+      "returncode": 0,
+      "env_overrides": {
+        "HX_HC_UP_I4": null
+      },
+      "spec_k": 4,
+      "resident_gib": 15.34,
+      "kv_mib": 308.0,
+      "arenas_gib": 13.68,
+      "prefill_s": 3.869,
+      "prefill_tok_s": 1058.8,
+      "decode_k": 4,
+      "decode_tokens": 15,
+      "decode_s": 0.304,
+      "decode_tok_s": 49.4,
+      "accept": "9/9"
+    },
+    {
+      "config": "no_qsa_topp",
+      "description": "Disable HX_QSA_TOPP=128 pruning",
+      "returncode": 0,
+      "env_overrides": {
+        "HX_QSA_TOPP": null
+      },
+      "spec_k": 4,
+      "resident_gib": 15.27,
+      "kv_mib": 308.0,
+      "arenas_gib": 13.6,
+      "prefill_s": 3.866,
+      "prefill_tok_s": 1059.4,
+      "decode_k": 4,
+      "decode_tokens": 15,
+      "decode_s": 0.319,
+      "decode_tok_s": 47.0,
+      "accept": "7/7"
+    },
+    {
+      "config": "no_mtp",
+      "description": "Disable MTP speculative decode (K=0)",
+      "returncode": 0,
+      "env_overrides": {},
+      "spec_k": 0,
+      "resident_gib": 14.79,
+      "kv_mib": 280.0,
+      "arenas_gib": 13.25,
+      "prefill_s": 3.796,
+      "prefill_tok_s": 1079.0,
+      "decode_tok_s": 27.72,
+      "pos_ms_avg": 36.07
+    }
+  ]
+}

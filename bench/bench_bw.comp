@@ -1,0 +1,33 @@
+#version 460
+// Bandwidth (MODE 0) and dependent-load latency (MODE 1) probes.
+// MODE 0: each workgroup streams STRIDE coalesced blocks of 256 x uvec4.
+// MODE 1: each lane follows a private chain of 64-bit words (V2 elements).
+#include "common.glsl"
+layout(local_size_x = 256) in;
+layout(push_constant, scalar) uniform P { uint64_t src, dst; uint n, mode; } p;
+layout(constant_id = 0) const uint STRIDE = 64u;
+
+uint64_t scr(uint64_t x) {
+  x ^= x >> 33u; x *= 0xff51afd7ed558ccdul; x ^= x >> 33u; x *= 0xc4ceb9fe1a85ec53ul; x ^= x >> 33u;
+  return x;
+}
+
+void main() {
+  uint t = gl_LocalInvocationID.x, g = gl_WorkGroupID.x;
+  if (p.mode == 0u) {
+    uvec4 acc = uvec4(0);
+    uint base = g * (256u * STRIDE);
+    for (uint k = 0; k < STRIDE; ++k) acc ^= V4(p.src).v[base + k * 256u + t];
+    uint h = acc.x ^ acc.y ^ acc.z ^ acc.w;
+    h ^= subgroupShuffleXor(h, 16u);
+    if ((t & 31u) == 0u) U32(p.dst).v[g] = scr(h) == 0ul ? 1u : h;
+    return;
+  }
+  // Pointer chase: every lane walks its own chain, 32 chains interleaved (8 B apart).
+  uvec2 idx = uvec2(g * 256u + t, 0u);
+  for (uint64_t i = 0; i < p.n; ++i) {
+    uvec2 nxt = V2(p.src).v[idx.x & 0x3FFFFFu];
+    idx = uvec2(nxt.x ^ t, idx.y ^ nxt.y);
+  }
+  if (t == 0u) V2(p.dst).v[g] = idx;
+}

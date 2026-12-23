@@ -1,0 +1,511 @@
+{
+  "schema": "shifter-gfx11-hx370-35w-comparison-v1",
+  "date": "2026-12-23",
+  "hardware": {
+    "host": "HX 370 test machine",
+    "apu": "AMD Ryzen AI 9 HX 370",
+    "igpu": "AMD Radeon 890M (gfx1150, 16 CU)",
+    "ram": "32 GB LPDDR5X-7500 (26 GiB usable under Bazzite headless)",
+    "kernel": "Linux 7.3.8",
+    "mesa": "RADV 26.3.2",
+    "power_w": 35
+  },
+  "protocol": {
+    "decode": "hx/http_bench.py; 12 samples/task; ~2.7K prompt tokens; 128 output tokens; greedy T=0; no thinking; one request at a time; serial.",
+    "prefill": "hx/ctx_http.py; cold prompt (unique nonce); 32 output tokens; sizes 4K/16K/32K.",
+    "quality": "hx/eval.py: MMLU-300 (32 tokens, stop newline, strict parser) + GSM8K-100 (1024 tokens, strict #### parser); greedy; no thinking; seed 1234; raw JSONL in evals/; same protocol for all three runtimes",
+    "context": "Server configured with capacity 262144; memory bars separate model weights, runtime/workspace/state and full-context KV/QSA; shifter values from engine allocation logs and live /debug/memory."
+  },
+  "decode": {
+    "shifter-gfx11": {
+      "code": {
+        "mean": 63.76,
+        "min": 56.76,
+        "max": 70.21,
+        "n": 12
+      },
+      "prose": {
+        "mean": 56.3,
+        "min": 48.1,
+        "max": 66.85,
+        "n": 12
+      },
+      "copy": {
+        "mean": 107.76,
+        "min": 98.07,
+        "max": 114.82,
+        "n": 12
+      }
+    },
+    "shifter-780m": {
+      "code": {
+        "mean": 52.52,
+        "min": 44.99,
+        "max": 60.94,
+        "n": 12
+      },
+      "prose": {
+        "mean": 40.25,
+        "min": 36.22,
+        "max": 46.46,
+        "n": 12
+      },
+      "copy": {
+        "mean": 64.43,
+        "min": 60.66,
+        "max": 69.91,
+        "n": 12
+      }
+    },
+    "llama.cpp": {
+      "code": {
+        "mean": 23.56,
+        "min": 22.83,
+        "max": 24.22,
+        "n": 12
+      },
+      "prose": {
+        "mean": 23.37,
+        "min": 22.85,
+        "max": 24.25,
+        "n": 12
+      },
+      "copy": {
+        "mean": 24.19,
+        "min": 24.01,
+        "max": 24.25,
+        "n": 12
+      }
+    },
+    "notes": "35 W via hx/http_bench.py --reps 12 --n 128 --sizes 6200; 12 samples/task."
+  },
+  "prefill": {
+    "shifter-gfx11": [
+      {
+        "tokens": 4144,
+        "tok_s": 960,
+        "ttft_s": 4.32
+      },
+      {
+        "tokens": 16432,
+        "tok_s": 1060,
+        "ttft_s": 15.51
+      },
+      {
+        "tokens": 32816,
+        "tok_s": 1059,
+        "ttft_s": 30.98
+      }
+    ],
+    "shifter-780m": [
+      {
+        "tokens": 4132,
+        "tok_s": 859,
+        "ttft_s": 4.8
+      },
+      {
+        "tokens": 16420,
+        "tok_s": 1009,
+        "ttft_s": 16.3
+      },
+      {
+        "tokens": 32804,
+        "tok_s": 971,
+        "ttft_s": 33.8
+      }
+    ],
+    "llama.cpp": [
+      {
+        "tokens": 4132,
+        "tok_s": 417,
+        "ttft_s": 9.9
+      },
+      {
+        "tokens": 16420,
+        "tok_s": 417,
+        "ttft_s": 39.4
+      },
+      {
+        "tokens": 32804,
+        "tok_s": 402,
+        "ttft_s": 81.6
+      }
+    ],
+    "notes": "Cold prefill 35 W two cold passes: 4K 938-982 tok/s, 16K 1056-1063, 32K 1059; prompt tokens ~4144/16432/32816. Baselines on same machine/protocol."
+  },
+  "quality": {
+    "shifter-gfx11": {
+      "mmlu": {
+        "correct": 234,
+        "n": 300,
+        "pct": 78.0,
+        "ci95": [
+          72.97,
+          82.32
+        ],
+        "trunc": 1,
+        "no_fmt": 8
+      },
+      "gsm": {
+        "correct": 96,
+        "n": 100,
+        "pct": 96.0,
+        "ci95": [
+          90.16,
+          98.43
+        ],
+        "trunc": 0,
+        "no_fmt": 1
+      },
+      "combined": {
+        "correct": 330,
+        "n": 400,
+        "pct": 82.5,
+        "ci95": [
+          78.47,
+          85.91
+        ]
+      }
+    },
+    "agentic": {
+      "tool_calls": {
+        "correct": 10,
+        "n": 10
+      },
+      "json_schema": {
+        "correct": 6,
+        "n": 6
+      },
+      "code_edit": {
+        "correct": 6,
+        "n": 6
+      },
+      "total": {
+        "correct": 22,
+        "n": 22
+      },
+      "shifter-gfx11": {
+        "tool_calls": {
+          "n": 10,
+          "correct": 10,
+          "ok": 1.0,
+          "avg_s": 0.964
+        },
+        "json_schema": {
+          "n": 6,
+          "correct": 6,
+          "ok": 1.0,
+          "avg_s": 0.739
+        },
+        "code_edit": {
+          "n": 6,
+          "correct": 6,
+          "ok": 1.0,
+          "avg_s": 0.82
+        },
+        "total": {
+          "n": 22,
+          "correct": 22,
+          "ok": 1.0
+        }
+      },
+      "shifter-780m": {
+        "tool_calls": {
+          "n": 10,
+          "correct": 10,
+          "ok": 1.0,
+          "avg_s": 1.081
+        },
+        "json_schema": {
+          "n": 6,
+          "correct": 6,
+          "ok": 1.0,
+          "avg_s": 0.73
+        },
+        "code_edit": {
+          "n": 6,
+          "correct": 6,
+          "ok": 1.0,
+          "avg_s": 0.829
+        },
+        "total": {
+          "n": 22,
+          "correct": 22,
+          "ok": 1.0
+        }
+      },
+      "llama.cpp": {
+        "tool_calls": {
+          "n": 10,
+          "correct": 10,
+          "ok": 1.0,
+          "avg_s": 2.378
+        },
+        "json_schema": {
+          "n": 6,
+          "correct": 6,
+          "ok": 1.0,
+          "avg_s": 1.623
+        },
+        "code_edit": {
+          "n": 6,
+          "correct": 6,
+          "ok": 1.0,
+          "avg_s": 1.714
+        },
+        "total": {
+          "n": 22,
+          "correct": 22,
+          "ok": 1.0
+        }
+      }
+    },
+    "notes": "Quality evaluation (MMLU-300 + GSM8K-100 + 22-case agentic), greedy/no-thinking, seed 1234. Small 300/100 sample, indicative only. Agentic smoke 22/22 for all three.",
+    "shifter-780m": {
+      "mmlu": {
+        "correct": 231,
+        "n": 300,
+        "pct": 77.0,
+        "ci95": [
+          71.91,
+          81.4
+        ],
+        "trunc": 1,
+        "no_fmt": 6
+      },
+      "gsm": {
+        "correct": 97,
+        "n": 100,
+        "pct": 97.0,
+        "ci95": [
+          91.55,
+          98.97
+        ],
+        "trunc": 0,
+        "no_fmt": 0
+      },
+      "combined": {
+        "correct": 328,
+        "n": 400,
+        "pct": 82.0,
+        "ci95": [
+          77.94,
+          85.46
+        ]
+      }
+    },
+    "llama.cpp": {
+      "mmlu": {
+        "correct": 226,
+        "n": 300,
+        "pct": 75.33,
+        "ci95": [
+          70.16,
+          79.87
+        ],
+        "trunc": 5,
+        "no_fmt": 23
+      },
+      "gsm": {
+        "correct": 96,
+        "n": 100,
+        "pct": 96.0,
+        "ci95": [
+          90.16,
+          98.43
+        ],
+        "trunc": 0,
+        "no_fmt": 0
+      },
+      "combined": {
+        "correct": 322,
+        "n": 400,
+        "pct": 80.5,
+        "ci95": [
+          76.33,
+          84.08
+        ]
+      }
+    }
+  },
+  "context": {
+    "capacity_tokens": 262144,
+    "usable_gib": 26.0,
+    "shifter-gfx11": {
+      "weights_gib": 12.38,
+      "weights_note": "MoE experts 10.97 GiB + dense INT8 kept 0.12 GiB + LUT3/dq 0.63 GiB + other/MTP ~0.66 GiB; duplicated dense INT8 copies dropped",
+      "runtime_gib": 1.65,
+      "resident_gib": 14.03,
+      "runtime_note": "resident 14.03 GiB minus arenas 12.38 GiB = 1.65 GiB (includes 63 MiB state; attention partial bounded by PartMaxTokens=1280)",
+      "kv_gib": 2.41,
+      "kv_mib": 2464,
+      "total_gib": 16.44,
+      "headroom_gib": 9.56,
+      "kv_type": "Q4 rows, sparse paged",
+      "context_status": "configured capacity 262144; verified filled 260K single-slot, 32 GB 2x128K/4x64K concurrent, 24 GB profile 1x128K/2x64K under 17.5 GiB cap",
+      "chunk_default": 2048,
+      "chunk_measurements": {
+        "4096": {
+          "resident_gib": 15.3,
+          "runtime_gib": 2.92,
+          "total_gib": 17.71,
+          "local_prefill_4k_tok_s": 974.8
+        },
+        "2048": {
+          "resident_gib": 14.03,
+          "runtime_gib": 1.65,
+          "total_gib": 16.44,
+          "local_prefill_4k_tok_s": 1045.8
+        },
+        "1024": {
+          "resident_gib": 13.4,
+          "runtime_gib": 1.02,
+          "total_gib": 15.81,
+          "local_prefill_4k_tok_s": 979.3
+        },
+        "512": {
+          "resident_gib": 13.08,
+          "runtime_gib": 0.7,
+          "total_gib": 15.49,
+          "local_prefill_4k_tok_s": 785.6
+        },
+        "note": "Resident values include 12.38 GiB weight arenas and bounded attention scratch; local prefill tok/s from R9700 bench."
+      },
+      "kv64/snapshot note": ": resident 14.03 GiB; full 256K nominal 16.44 GiB; device-local heap 20.67 GiB leaves ~4.2 GiB before snapshots"
+    },
+    "shifter-780m": {
+      "weights_gib": 13.7,
+      "weights_note": "engine weight arenas (14 arenas, 13.70 GiB) with stock EXL3 3 bpw + MTP",
+      "runtime_gib": 3.42,
+      "resident_gib": 17.12,
+      "runtime_note": "resident 17.12 GiB minus arenas 13.70 GiB: state + prefill scratch chunk=4096 + staging/io/MTP",
+      "kv_gib": 6.36,
+      "kv_mib": 6512,
+      "total_gib": 23.48,
+      "headroom_gib": 2.52,
+      "kv_type": "FP16",
+      "context_status": "loaded + smoke-tested at 262144"
+    },
+    "llama.cpp": {
+      "weights_gib": 15.58,
+      "file_shard_gib": 16.03,
+      "ignored_blk40_gib": 0.45,
+      "weights_note": "first GGUF shard is 16.03 GiB; llama.cpp ignores 0.45 GiB of blk.40 MTP tensors, leaving ~15.58 GiB of effective model weights",
+      "runtime_gib": 0.46,
+      "runtime_is_derived": true,
+      "runtime_note": "derived residual from observed 18-19 GiB host use at 262144 minus effective weights and Q8 KV; workspace is not logged by llama.cpp",
+      "kv_gib": 2.66,
+      "kv_type": "Q8_0 (derived)",
+      "total_gib": 18.7,
+      "total_observed_gib": "18-19",
+      "headroom_gib": 7.3,
+      "context_status": "loaded + smoke-tested at 262144 with lazy Engram + Q8 KV; Engram shard 10.73 GiB stays lazy/mmap on disk"
+    },
+    "notes": "Memory accounting at 262,144 positions on a 32 GB HX 370. Engine resident 14.03 GiB (12.38 arenas + 1.65 runtime); nominal 256K total 16.44 GiB vs 20.67 GiB Vulkan device-local heap (4.23 GiB before snapshots). Long-context verified 32K-128K and 260K; profiles 32GB 1x256K/2x128K/4x64K, 24GB cap-sim 1x128K/2x64K. Local R9700 chunk bench: 4096/2048/1024/512 resident 15.30/14.03/13.40/13.08 GiB, prefill 975/1046/979/786 tok/s."
+  },
+  "runtimes": {
+    "shifter-gfx11": {
+      "engine": "shifter-gfx11 build/engine sha256 588bb70256b763f8923a015db4ba6b57261a25e1206bfdf309bb16f1564b663f",
+      "model": "qwen4-e1-smooth12 (EXL3 2.5/3.0 bpw hybrid) + LUT3-G64-v2 + E5-6K routers + mtp3-e6-balanced + KV Q4 + HX_HC_UP_I4 + 262144",
+      "config": "35 W, single-slot HTTP, MTP K=4, 65536 shortlist, HX_LOOKUP=1, HX_HEAD_CASCADE=0, default layersPerSubmit=4"
+    },
+    "shifter-780m": {
+      "engine": "upstream build/upstream sha256 0af9218e59e9f3bfac33b7b0c09c13f875a9db5f3024c6901227836d000cd2a9",
+      "model": "stock Qwen4-35B-A3B EXL3 3 bpw, 16.70-17.12 GiB resident, Q8 Engram",
+      "config": "35 W, single-slot via fork serve.py (cache-dir empty), --spec-k 4 --mtp-vocab 65536 --no-thinking"
+    },
+    "llama.cpp": {
+      "engine": "llama.cpp vanilla b13327 (1.1.1-dev, commit f8b8b0d8b), Vulkan RADV",
+      "model": "Unsloth Qwen4-35B-A3B UD-IQ3_XXS (3.0625 bpw, 28.72 GB across 2 shards; blk.40 MTP tensors ignored by llama.cpp)",
+      "config": "35 W, -c 65536 -np 1 -ngl 99 -fa on -b 2048 -ub 2048 -ctk q8_0 -ctv q8_0 --lazy-mode on -ot per_layer_token_embd=CPU --reasoning-budget 0; context test -c 262144"
+    }
+  },
+  "multi_slot": {
+    "shifter-gfx11": {
+      "decode_batch_steady": {
+        "B2": 64.5,
+        "B3": 82.5,
+        "B4": 88.7,
+        "per_slot": {
+          "B2": 32.3,
+          "B3": 27.5,
+          "B4": 22.2
+        },
+        "speedup_vs_single_code": {
+          "B2": 1.01,
+          "B3": 1.29,
+          "B4": 1.39
+        },
+        "protocol": "direct engine decode_batch, 35 W, median 12 rounds; aggregate = sum across slots"
+      },
+      "decode_batch_spec_k_at100": {
+        "B2K2": 102.3,
+        "B2K3": 108.1,
+        "B4K1": 108.6,
+        "note": "conditional on acceptance"
+      },
+      "long_profiles": {
+        "32gb_2x128k": {
+          "ok": "2/2",
+          "wall_s": 298.45
+        },
+        "32gb_4x64k": {
+          "ok": "4/4",
+          "wall_s": 295.08
+        },
+        "32gb_1x256k": {
+          "ok": "1/1",
+          "wall_s": 286.21
+        },
+        "cap_1x128k": {
+          "ok": "1/1",
+          "wall_s": 128.98
+        },
+        "cap_2x64k": {
+          "ok": "2/2",
+          "wall_s": 142.5
+        }
+      },
+      "single_slot_reference": {
+        "code_mean": 63.76,
+        "prose_mean": 56.3,
+        "copy_mean": 107.76,
+        "note": "HTTP 12 samples/task; code mean used as reference line"
+      },
+      "note_http_e2e": "HTTP end-to-end wall times include cold prefill and staggered turns; they are latency measurements, not steady-state decode throughput, and are not mixed into the aggregate chart."
+    },
+    "notes": "35 W HX 370; aggregate decode is sum of steady-state tokens/s across active slots; per-slot speed and speedup vs single-slot code mean shown in the aggregate chart."
+  },
+  "context_profiles": {
+    "note": "Long-context memory profiles (KV/QSA ~9,856 B/token + 63.1 MiB state per active slot; engine base ~14.03 GiB).",
+    "32gb": [
+      {
+        "profile": "1×256K",
+        "approx_total_gib": 16.4,
+        "status": "verified single-slot: 259,921 tokens code recall 1/1, peak 16.43 GiB of 20.67 GiB heap; 260,023-token 7/7 needle run"
+      },
+      {
+        "profile": "2×128K",
+        "approx_total_gib": 16.6,
+        "status": "verified concurrent: 2/2 complete, wall 298.5 s"
+      },
+      {
+        "profile": "4×64K",
+        "approx_total_gib": 16.7,
+        "status": "verified concurrent: 4/4 complete, wall 295.1 s"
+      }
+    ],
+    "24gb": [
+      {
+        "profile": "1×128K",
+        "approx_total_gib": 15.3,
+        "status": "verified under 17.5 GiB cap: 1/1 code recall, wall 129.0 s; real 24 GB hardware pending"
+      },
+      {
+        "profile": "2×64K",
+        "approx_total_gib": 15.4,
+        "status": "verified under 17.5 GiB cap: 2/2 unique code recall, wall 142.5 s; real 24 GB hardware pending"
+      }
+    ]
+  }
+}

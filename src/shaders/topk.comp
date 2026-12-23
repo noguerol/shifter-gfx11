@@ -1,0 +1,52 @@
+#version 460
+// Router: softmax over E = 256 expert logits, top-K (ties -> lower index),
+// weights renormalized over the K (or over top-8 when bit 31 of E is set,
+// preserving MoE output mass when K < 8); logits[E] is the shared-expert score,
+// its sigmoid goes to wts[K]. One 32-lane subgroup per token (gl_WorkGroupID.x),
+// eight logits per lane, no barriers. logits [t][E+1], sel [t][K], wts [t][K+1].
+#include "common.glsl"
+layout(local_size_x = 32) in;
+layout(push_constant, scalar) uniform P { uint64_t logits, sel, wts; uint E, K; } p;
+void main() {
+  uint lane = gl_SubgroupInvocationID, tok = gl_WorkGroupID.x;
+  bool mass8 = (p.E & 0x80000000u) != 0u;
+  uint specStart = (p.E >> 24) & 0x7Fu;
+  uint k1E = (p.E >> 20) & 0xFu;
+  uint E = p.E & 0xFFFFu;
+  F32 L = F32(p.logits + uint64_t(tok) * (E + 1) * 4);
+  U32 SEL = U32(p.sel + uint64_t(tok) * p.K * 4);
+  F32 WTS = F32(p.wts + uint64_t(tok) * (p.K + 1) * 4);
+  float v[8];
+  float m = -1e30;
+  for (uint i = 0; i < 8; ++i) {
+    uint idx = i * 32 + lane;
+    v[i] = (idx < E) ? L.v[idx] : -1e30;
+    m = max(m, v[i]);
+  }
+  m = subgroupMax(m);
+  // Softmax numerators; the common denominator cancels in the renormalization.
+  for (uint i = 0; i < 8; ++i) v[i] = exp(v[i] - m);
+  uint nIter = (mass8 && p.K < 8u) ? 8u : p.K;
+  float z = 0, picked[8];
+  uint ids[8];
+  for (uint k = 0; k < nIter; ++k) {
+    float best = -1.0;
+    uint bi = 0xFFFFFFFFu;
+    for (uint i = 0; i < 8; ++i)
+      if (v[i] > best) { best = v[i]; bi = i * 32 + lane; }
+    float g = subgroupMax(best);
+    uint id = subgroupMin(best == g ? bi : 0xFFFFFFFFu);
+    if (id % 32 == lane) v[id / 32] = -1.0;
+    if (k < p.K) { picked[k] = g; ids[k] = id; }
+    z += g;
+  }
+  if (lane < p.K) {
+    bool drop = (specStart > 0u) && (tok >= specStart) && (k1E > 0u) && (lane >= k1E);
+    float w = 0;
+    uint id = 0;
+    for (uint k = 0; k < 8; ++k) if (k == lane) { w = picked[k]; id = ids[k]; }
+    SEL.v[lane] = drop ? ids[0] : id;
+    WTS.v[lane] = drop ? 0.0 : (w / z);
+  }
+  if (lane == 0) WTS.v[p.K] = sigmoid(L.v[E]);
+}

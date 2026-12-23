@@ -1,0 +1,127 @@
+#version 460
+// y[row] = x[row] / sqrt(mean(x^2) + eps) * (w + offset); one workgroup per row.
+// Vectorized 128-bit F4 loads/stores when n % 4 == 0, scalar fallback otherwise.
+#include "common.glsl"
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 256) in;
+layout(constant_id = 0) const uint F32_W = 0;
+layout(constant_id = 1) const uint IN_FP16 = 0;
+layout(constant_id = 2) const uint OUT_FP16 = 0;
+layout(push_constant, scalar) uniform P {
+  uint64_t x, w, y, gate;
+  uint n, offset;
+  float eps;
+} p;
+shared float red[8];
+void main() {
+  uint row = gl_WorkGroupID.x, tid = gl_LocalInvocationID.x;
+  uint64_t xBase = p.x + uint64_t(row) * p.n * (IN_FP16 != 0u ? 2u : 4u);
+  uint64_t yBase = p.y + uint64_t(row) * p.n * (OUT_FP16 != 0u ? 2u : 4u);
+  uint64_t gBase = p.gate != 0 ? (p.gate + uint64_t(row) * p.n * 4u) : 0;
+
+  if ((p.n & 3u) == 0u) {
+    uint n4 = p.n >> 2u;
+    F4 X4 = F4(xBase), Y4 = F4(yBase);
+    V2U X2 = V2U(xBase), Y2 = V2U(yBase);
+    if (n4 <= 768u) {
+      vec4 x[3];
+      float s = 0.0;
+      [[unroll]] for (uint k = 0u; k < 3u; ++k) {
+        uint i = tid + k * 256u;
+        if (i < n4) {
+          if (IN_FP16 != 0u) {
+            uvec2 hp = X2.v[i];
+            x[k] = vec4(unpackHalf2x16(hp.x), unpackHalf2x16(hp.y));
+          } else {
+            x[k] = X4.v[i];
+          }
+          s += dot(x[k], x[k]);
+        }
+      }
+      s = subgroupAdd(s);
+      if (subgroupElect()) red[gl_SubgroupID] = s;
+      barrier();
+      float t = subgroupAdd(gl_SubgroupInvocationID < 8u ? red[gl_SubgroupInvocationID] : 0.0);
+      float inv = inversesqrt(t / float(p.n) + p.eps);
+      float off = float(p.offset);
+      [[unroll]] for (uint k = 0u; k < 3u; ++k) {
+        uint i = tid + k * 256u;
+        if (i < n4) {
+          vec4 wv = vec4(1.0);
+          if (p.w != 0) {
+            if (F32_W != 0u) {
+              wv = F4(p.w).v[i];
+            } else {
+              uvec2 bw = V2U(p.w).v[i];
+              wv = vec4(uintBitsToFloat(bw.x << 16), uintBitsToFloat(bw.x & 0xFFFF0000u),
+                        uintBitsToFloat(bw.y << 16), uintBitsToFloat(bw.y & 0xFFFF0000u));
+            }
+          }
+          vec4 v = x[k] * inv * (wv + vec4(off));
+          if (gBase != 0) {
+            vec4 g = F4(gBase).v[i];
+            v *= g / (vec4(1.0) + exp(-g));
+          }
+          if (OUT_FP16 != 0u) {
+            v = clamp(v, vec4(-65504.0), vec4(65504.0));
+            Y2.v[i] = uvec2(packHalf2x16(v.xy), packHalf2x16(v.zw));
+          } else {
+            Y4.v[i] = v;
+          }
+        }
+      }
+      return;
+    }
+    float s = 0.0;
+    for (uint i = tid; i < n4; i += 256u) {
+      vec4 a = (IN_FP16 != 0u) ? vec4(unpackHalf2x16(X2.v[i].x), unpackHalf2x16(X2.v[i].y)) : X4.v[i];
+      s += dot(a, a);
+    }
+    s = subgroupAdd(s);
+    if (subgroupElect()) red[gl_SubgroupID] = s;
+    barrier();
+    float t = subgroupAdd(gl_SubgroupInvocationID < 8u ? red[gl_SubgroupInvocationID] : 0.0);
+    float inv = inversesqrt(t / float(p.n) + p.eps);
+    float off = float(p.offset);
+    for (uint i = tid; i < n4; i += 256u) {
+      vec4 wv = vec4(1.0);
+      if (p.w != 0) {
+        if (F32_W != 0u) {
+          wv = F4(p.w).v[i];
+        } else {
+          uvec2 bw = V2U(p.w).v[i];
+          wv = vec4(uintBitsToFloat(bw.x << 16), uintBitsToFloat(bw.x & 0xFFFF0000u),
+                    uintBitsToFloat(bw.y << 16), uintBitsToFloat(bw.y & 0xFFFF0000u));
+        }
+      }
+      vec4 a = (IN_FP16 != 0u) ? vec4(unpackHalf2x16(X2.v[i].x), unpackHalf2x16(X2.v[i].y)) : X4.v[i];
+      vec4 v = a * inv * (wv + vec4(off));
+      if (gBase != 0) {
+        vec4 g = F4(gBase).v[i];
+        v *= g / (vec4(1.0) + exp(-g));
+      }
+      if (OUT_FP16 != 0u) {
+        v = clamp(v, vec4(-65504.0), vec4(65504.0));
+        Y2.v[i] = uvec2(packHalf2x16(v.xy), packHalf2x16(v.zw));
+      } else {
+        Y4.v[i] = v;
+      }
+    }
+    return;
+  }
+
+  F32 x = F32(xBase), y = F32(yBase);
+  float s = 0.0;
+  for (uint i = tid; i < p.n; i += 256u) { float a = x.v[i]; s += a * a; }
+  s = subgroupAdd(s);
+  if (subgroupElect()) red[gl_SubgroupID] = s;
+  barrier();
+  float t = subgroupAdd(gl_SubgroupInvocationID < 8u ? red[gl_SubgroupInvocationID] : 0.0);
+  float inv = inversesqrt(t / float(p.n) + p.eps);
+  for (uint i = tid; i < p.n; i += 256u) {
+    float wv = p.w == 0 ? 1.0 : ((F32_W != 0u) ? F32(p.w).v[i] : bf16_at(p.w, i));
+    float v = x.v[i] * inv * (wv + float(p.offset));
+    if (gBase != 0) v *= silu(F32(gBase).v[i]);
+    y.v[i] = v;
+  }
+}

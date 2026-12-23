@@ -1,0 +1,54 @@
+#!/usr/bin/bash
+# Root-only helper. Installed root-owned. Never source user files or run the model as root.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin LC_ALL=C
+[[ $EUID == 0 ]] || exit 1
+case ${2:-} in qwen|inkling) ;; *) exit 2;; esac
+state=/run/shifter-gfx11-power
+exec 9>/run/shifter-gfx11-power.lock
+flock -x 9
+ac() { grep -qx 1 /sys/class/power_supply/ACAD/online; }
+case $1 in
+  on)
+    ac && grep -qx on /run/inference-profile || exit 1
+    if systemctl is-active --quiet sddm || systemctl is-active --quiet qwen4-server; then exit 1; fi
+    [[ ! -e $state ]] || exit 1
+    limits=$(ryzenadj -i | awk -F'|' '$2 ~ /STAPM LIMIT|PPT LIMIT FAST|PPT LIMIT SLOW/ {printf "%d ", $3*1000+0.5}')
+    read -r a b c extra <<<"$limits"
+    [[ $a -gt 0 && $b -gt 0 && $c -gt 0 && -z $extra ]] || exit 1
+    umask 077
+    mkdir "$state"
+    printf '%s\n' "$2" > "$state/owner"
+    printf '%s %s %s\n' "$a" "$b" "$c" > "$state/limits"
+    for p in /sys/devices/system/cpu/cpufreq/policy*; do
+      read -r gov < "$p/scaling_governor"
+      read -r epp < "$p/energy_performance_preference"
+      printf '%s %s %s\n' "$p" "$gov" "$epp" >> "$state/cpu"
+    done
+    for p in /sys/devices/system/cpu/cpufreq/policy*; do
+      echo powersave > "$p/scaling_governor"
+      echo balance_power > "$p/energy_performance_preference"
+    done
+    watts=${SHIFTER_GFX11_WATTS:-25}
+    [[ $watts =~ ^[0-9]+$ && $watts -ge 15 && $watts -le 54 ]] || exit 2
+    ryzenadj -a "${watts}000" -b "${watts}000" -c "${watts}000" ;;
+  off)
+    [[ -f $state/owner && $(<"$state/owner") == "$2" ]] || exit 0
+    rc=0
+    if [[ -s $state/limits ]]; then
+      read -r a b c < "$state/limits"
+      ryzenadj -a "$a" -b "$b" -c "$c" || rc=1
+    fi
+    # Let Bazzite manage governors again if the machine has switched profiles.
+    if ac && grep -qx on /run/inference-profile && ! systemctl is-active --quiet sddm && [[ -s $state/cpu ]]; then
+      while read -r p gov epp; do
+        echo "$gov" > "$p/scaling_governor" || rc=1
+        if [[ $(<"$p/energy_performance_preference") != "$epp" ]]; then
+          echo "$epp" > "$p/energy_performance_preference" || rc=1
+        fi
+      done < "$state/cpu"
+    fi
+    if (( rc == 0 )); then rm -f "$state"/{owner,limits,cpu}; rmdir "$state"; fi
+    exit "$rc" ;;
+  *) exit 2;;
+esac

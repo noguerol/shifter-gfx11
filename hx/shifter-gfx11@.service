@@ -1,0 +1,18 @@
+[Unit]
+Description=shifter-gfx11 (%i) — local Vulkan inference, AC terminal only
+After=inference-perf.service
+
+[Service]
+Type=exec
+User=shifter
+WorkingDirectory=/opt/shifter-gfx11
+Environment=PORT=18091 CTX=32768 PYTHONUNBUFFERED=1
+ExecStartPre=+/usr/local/bin/shifter-gfx11-power on %i
+ExecStart=/usr/bin/bash hx/run.sh %i
+ExecStopPost=+/usr/local/bin/shifter-gfx11-power off %i
+LimitMEMLOCK=infinity
+KillMode=control-group
+TimeoutStopSec=30
+Restart=no
+# SIGTERM from `systemctl stop` reaches the engine through the guard.
+SuccessExitStatus=143

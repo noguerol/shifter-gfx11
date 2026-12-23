@@ -1,0 +1,5 @@
+b40b689e0693711dc06f0a50151bac164fe028ef5c4fab76197c150f414bc927  models/qwen4/model-00001-of-00002.safetensors
+28df9dbced93875e8ebf1349b433a12966e776a9e5b4c3c14d7f3ea77252cbae  models/qwen4/model-00002-of-00002.safetensors
+a73dc0af2a622bb9a6da63cd3657953c4e2fbcb54887d0a11b3634778a20b442  models/qwen4/mtp3.safetensors
+3188a44747b4749a7b9fb349842693a7c0125d1765994516d29d4a16f4fc3c4d  models/inkling2/Inkling-2-Mini-DSpark.gguf
+2dbd567201d092eb7c1e36d51239a3f4528733fada60f8712fee36d9da69efac  models/inkling2/Inkling-2-Mini-SHI4.gguf

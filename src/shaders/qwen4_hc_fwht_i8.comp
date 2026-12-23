@@ -1,0 +1,80 @@
+#version 460
+// M-A7: Run hash-sign + exact orthonormal FWHT-256 + INT8 quantization ONCE per token
+// (1 workgroup per token instead of 256 redundant scalar FWHTs inside qwen4_hc_up_mix_dec_i4!).
+// Output written in-place into Rec256 slot t:
+//   [0..3]     float xScale (= absmax / 127.0)
+//   [16..271]  int8  x_rot[256]
+#include "common.glsl"
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 128) in;
+layout(constant_id = 0) const uint A8_REC_STRIDE = 768;
+layout(constant_id = 1) const uint OUT_AT_A8_CODES = 0; // 0 = decode [16], 1 = prefill [A8_CODES] + zero outliers
+
+layout(push_constant, scalar) uniform P {
+  uint64_t recs;
+  uint T, pad_;
+} p;
+
+shared float sF[256];
+shared float sMax[4];
+
+float hash_sign(uint k) {
+  return ((((k * 0x9E3779B1u) >> 16u) & 1u) != 0u) ? -1.0 : 1.0;
+}
+
+void main() {
+  uint tid = gl_LocalInvocationID.x;
+  uint t = gl_WorkGroupID.x;
+  if (t >= p.T) return;
+  uint64_t a8 = p.recs + uint64_t(t) * A8_REC_STRIDE;
+  float sc = F32(a8).v[0];
+  uint i0 = tid, i1 = tid + 128u;
+  int q0 = bitfieldExtract(int(U8(a8 + A8_CODES).v[i0]), 0, 8);
+  int q1 = bitfieldExtract(int(U8(a8 + A8_CODES).v[i1]), 0, 8);
+  sF[i0] = float(q0) * sc;
+  sF[i1] = float(q1) * sc;
+  barrier();
+
+  uint no = U32(a8).v[1];
+  if (tid < no) {
+    uint col = U32(a8).v[2u + tid];
+    sF[col] += F32(a8).v[34u + tid];
+  }
+  barrier();
+
+  sF[i0] *= hash_sign(i0);
+  sF[i1] *= hash_sign(i1);
+  barrier();
+
+  // Exact orthonormal FWHT-256 (8 stages, 1 butterfly pair/thread)
+  [[unroll]] for (uint h = 1u; h < 256u; h <<= 1u) {
+    uint mask = h - 1u;
+    uint base = ((tid & ~mask) << 1u) | (tid & mask);
+    uint partner = base | h;
+    float a = sF[base];
+    float b = sF[partner];
+    sF[base] = a + b;
+    sF[partner] = a - b;
+    barrier();
+  }
+
+  float v0 = sF[i0] * 0.0625;
+  float v1 = sF[i1] * 0.0625;
+  float lm = subgroupMax(max(abs(v0), abs(v1)));
+  if (gl_SubgroupInvocationID == 0u) sMax[gl_SubgroupID] = lm;
+  barrier();
+  float amax = max(max(sMax[0], sMax[1]), max(sMax[2], sMax[3]));
+  float xScale = (amax > 0.0) ? (amax / 127.0) : 0.0;
+  float inv = (amax > 0.0) ? (127.0 / amax) : 0.0;
+
+  if (tid == 0u) {
+    F32(a8).v[0] = xScale;
+    if (OUT_AT_A8_CODES != 0u) U32(a8).v[1] = 0u;
+  }
+  uint outOff = (OUT_AT_A8_CODES != 0u) ? A8_CODES : 16u;
+  int r0 = clamp(int(round(v0 * inv)), -127, 127);
+  int r1 = clamp(int(round(v1 * inv)), -127, 127);
+  U8(a8 + outOff).v[i0] = uint8_t(r0 & 0xFF);
+  U8(a8 + outOff).v[i1] = uint8_t(r1 & 0xFF);
+}

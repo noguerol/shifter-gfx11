@@ -1,0 +1,42 @@
+#version 460
+// Causal depthwise conv (kernel 4) + SiLU + Q/K L2 norm, one token.
+// One wave32 per 128-channel head (64 WGs): each lane owns 4 contiguous
+// channels (vec4, 128-bit coalesced F4 loads/stores) and reduces Q/K L2 norm
+// via subgroupAdd with zero LDS and zero barriers.
+#include "common.glsl"
+layout(local_size_x = 32) in;
+layout(push_constant, scalar) uniform P {
+  uint64_t x, w, ring, y;
+  uint C, qkHeads, dk;
+  float eps;
+} p;
+
+vec4 bf16x4(uvec2 s) {
+  return vec4(uintBitsToFloat(s.x << 16), uintBitsToFloat(s.x & 0xFFFF0000u),
+              uintBitsToFloat(s.y << 16), uintBitsToFloat(s.y & 0xFFFF0000u));
+}
+
+void main() {
+  uint head = gl_WorkGroupID.x, lane = gl_LocalInvocationID.x;
+  uint c4 = head * 32u + lane;
+  uint C4 = p.C >> 2;
+  F4 R4 = F4(p.ring);
+  vec4 xc = F4(p.x).v[c4];
+  vec4 h0 = R4.v[c4], h1 = R4.v[C4 + c4], h2 = R4.v[2u * C4 + c4];
+  vec4 w0 = bf16x4(V2U(p.w).v[c4]);
+  vec4 w1 = bf16x4(V2U(p.w + uint64_t(p.C) * 2).v[c4]);
+  vec4 w2 = bf16x4(V2U(p.w + uint64_t(p.C) * 4).v[c4]);
+  vec4 w3 = bf16x4(V2U(p.w + uint64_t(p.C) * 6).v[c4]);
+  vec4 u = fma(w3, xc, fma(w2, h2, fma(w1, h1, w0 * h0)));
+  R4.v[c4] = h1;
+  R4.v[C4 + c4] = h2;
+  R4.v[2u * C4 + c4] = xc;
+  vec4 o = u / (vec4(1.0) + exp(-u));
+  if (head < 2u * p.qkHeads) {
+    float t = subgroupAdd(dot(o, o));
+    float sc = inversesqrt(t + p.eps);
+    if (head < p.qkHeads) sc *= inversesqrt(float(p.dk));
+    o *= sc;
+  }
+  F4(p.y).v[c4] = o;
+}

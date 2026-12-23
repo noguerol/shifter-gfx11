@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="548" viewBox="0 0 960 548" role="img">
+<title>Memory accounting at 262,144 positions on 32 GB (35 W service)</title>
+<desc>Stacked horizontal bars of weights, runtime, full-context KV/QSA and memory headroom for shifter-gfx11, stock shifter-780m and llama.cpp on HX 370.</desc>
+<rect x="0.5" y="0.5" width="959.0" height="547.0" fill="#ffffff" stroke="#d0d7de" stroke-width="1" rx="12.0"/>
+<text x="26.0" y="34.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#1f2328" text-anchor="start">Memory accounting at 262,144 positions on 32 GB (35 W service)</text>
+<text x="26.0" y="55.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">Model weights + runtime/workspace/state + full-context KV/QSA + headroom vs 26 GiB usable RAM · lower total is better</text>
+<rect x="26.0" y="75.0" width="11.0" height="11.0" fill="#0969da" rx="2.5"/>
+<text x="42.0" y="84.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.2" font-weight="500" fill="#59636e" text-anchor="start">model weights (runtime colour)</text>
+<rect x="234.0" y="75.0" width="11.0" height="11.0" fill="#d0d7de" stroke="#d0d7de" stroke-width="1" rx="2.5"/>
+<text x="250.0" y="84.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.2" font-weight="500" fill="#59636e" text-anchor="start">runtime / state / scratch</text>
+<rect x="422.0" y="75.0" width="11.0" height="11.0" fill="#79c0ff" rx="2.5"/>
+<text x="438.0" y="84.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.2" font-weight="500" fill="#59636e" text-anchor="start">KV / QSA at 262K (lighter)</text>
+<rect x="624.0" y="75.0" width="11.0" height="11.0" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" rx="2.5" stroke-dasharray="3 2"/>
+<text x="640.0" y="84.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.2" font-weight="500" fill="#59636e" text-anchor="start">headroom vs 26 GiB usable RAM</text>
+<line x1="216.0" y1="112.0" x2="216.0" y2="362.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="216.0" y="382.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#59636e" text-anchor="start">0 GiB</text>
+<line x1="323.1" y1="112.0" x2="323.1" y2="362.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="323.1" y="382.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#59636e" text-anchor="middle">4</text>
+<line x1="430.2" y1="112.0" x2="430.2" y2="362.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="430.2" y="382.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#59636e" text-anchor="middle">8</text>
+<line x1="537.2" y1="112.0" x2="537.2" y2="362.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="537.2" y="382.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#59636e" text-anchor="middle">12</text>
+<line x1="644.3" y1="112.0" x2="644.3" y2="362.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="644.3" y="382.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#59636e" text-anchor="middle">16</text>
+<line x1="751.4" y1="112.0" x2="751.4" y2="362.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="751.4" y="382.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#59636e" text-anchor="middle">20</text>
+<line x1="858.5" y1="112.0" x2="858.5" y2="362.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="858.5" y="382.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#59636e" text-anchor="middle">24</text>
+<line x1="912.0" y1="112.0" x2="912.0" y2="362.0" stroke="#d8dee4" stroke-width="1.4" stroke-dasharray="4 3"/>
+<text x="912.0" y="382.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#1f2328" text-anchor="end">26 GiB</text>
+<text x="202.0" y="159.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="700" fill="#1f2328" text-anchor="end">shifter-gfx11</text>
+<text x="202.0" y="173.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="400" fill="#59636e" text-anchor="end">262,144 configured · Q4 KV · nominal 18.2</text>
+<rect x="216.0" y="141.0" width="331.4" height="38.0" fill="#0969da" stroke="#d0d7de" stroke-width="1" rx="3.0"/>
+<text x="225.0" y="164.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#ffffff" text-anchor="start">12.4 GiB</text>
+<rect x="547.4" y="141.0" width="44.2" height="38.0" fill="#d0d7de" stroke="#d0d7de" stroke-width="1"/>
+<text x="569.5" y="164.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="600" fill="#1f2328" text-anchor="middle">1.6 GiB</text>
+<rect x="591.6" y="141.0" width="64.5" height="38.0" fill="#79c0ff" stroke="#d0d7de" stroke-width="1"/>
+<text x="623.8" y="164.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" font-weight="600" fill="#1f2328" text-anchor="middle">2.4 GiB</text>
+<rect x="656.1" y="141.0" width="255.9" height="38.0" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" rx="3.0" stroke-dasharray="3 2"/>
+<text x="784.0" y="164.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#59636e" text-anchor="middle">9.6 GiB free</text>
+<text x="202.0" y="237.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="700" fill="#1f2328" text-anchor="end">shifter-780m</text>
+<text x="202.0" y="251.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="400" fill="#59636e" text-anchor="end">262,144 configured · FP16 KV · nominal 23.5</text>
+<rect x="216.0" y="219.0" width="366.7" height="38.0" fill="#bf8700" stroke="#d0d7de" stroke-width="1" rx="3.0"/>
+<text x="225.0" y="242.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#ffffff" text-anchor="start">13.7 GiB</text>
+<rect x="582.7" y="219.0" width="91.6" height="38.0" fill="#d0d7de" stroke="#d0d7de" stroke-width="1"/>
+<text x="628.5" y="242.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="600" fill="#1f2328" text-anchor="middle">3.4 GiB</text>
+<rect x="674.3" y="219.0" width="170.3" height="38.0" fill="#e3b341" stroke="#d0d7de" stroke-width="1"/>
+<text x="759.4" y="242.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" font-weight="600" fill="#1f2328" text-anchor="middle">6.4 GiB</text>
+<rect x="844.5" y="219.0" width="67.5" height="38.0" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" rx="3.0" stroke-dasharray="3 2"/>
+<text x="878.3" y="242.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#59636e" text-anchor="middle">2.5 GiB free</text>
+<text x="202.0" y="315.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="700" fill="#1f2328" text-anchor="end">llama.cpp b13327</text>
+<text x="202.0" y="329.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="400" fill="#59636e" text-anchor="end">262,144 configured · Q8 KV · nominal ~18.7</text>
+<rect x="216.0" y="297.0" width="417.1" height="38.0" fill="#6e7781" stroke="#d0d7de" stroke-width="1" rx="3.0"/>
+<text x="225.0" y="320.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#ffffff" text-anchor="start">15.6 GiB</text>
+<text x="225.0" y="333.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="8.6" font-weight="500" fill="#ffffff" text-anchor="start" opacity="0.85">effective loaded</text>
+<rect x="633.1" y="297.0" width="12.3" height="38.0" fill="#d0d7de" stroke="#d0d7de" stroke-width="1"/>
+<text x="639.2" y="291.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.2" font-weight="600" fill="#1f2328" text-anchor="middle">~0.5*</text>
+<rect x="645.4" y="297.0" width="71.2" height="38.0" fill="#afb8c1" stroke="#d0d7de" stroke-width="1"/>
+<text x="681.0" y="320.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" font-weight="600" fill="#1f2328" text-anchor="middle">2.7 GiB*</text>
+<rect x="716.6" y="297.0" width="195.4" height="38.0" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" rx="3.0" stroke-dasharray="3 2"/>
+<text x="814.3" y="320.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#59636e" text-anchor="middle">7.3 GiB free</text>
+<text x="26.0" y="408.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#59636e" text-anchor="start">Filled context is verified to 260K on 32 GB; configured capacity is 262,144. Vulkan device-local heap is 20.67 GiB: nominal 16.44 GiB leaves 4.23 GiB before snapshots.</text>
+<text x="26.0" y="426.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#59636e" text-anchor="start">shifter weights = arenas (13.60 / 13.70 GiB); runtime = resident minus arenas at default chunk=2048 (2.16 / 3.42 GiB); 4096 was 3.43, 1024=1.53, 512=1.21 GiB (Radeon PRO R9700 test bench).</text>
+<text x="26.0" y="444.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#59636e" text-anchor="start">KV/QSA at full 256K (lazy committed): 2,464 MiB Q4 vs 6,512 MiB FP16. llama.cpp: first shard 16.03 GiB − 0.45 GiB ignored blk.40 MTP tensors = 15.58 GiB effective weights.</text>
+<text x="26.0" y="462.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#59636e" text-anchor="start">llama.cpp: Q8 KV ≈ 2.66 GiB (derived); workspace ≈ 0.46 GiB* is the residual from observed 18–19 GiB host use. Its 10.73 GiB Engram shard stays lazy/mmap on disk.</text>
+<text x="26.0" y="480.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#59636e" text-anchor="start">* Without --lazy-mode -ot per_layer_token_embd=CPU, llama-server OOM-kills on 26 GiB. Headroom shown against 26 GiB OS usable; Vulkan device-local heap is 20.67 GiB.</text>
+<text x="26.0" y="498.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#59636e" text-anchor="start">shifter-gfx11 weights+KV = 14.79 GiB vs llama.cpp ≈ 18.24 GiB; default chunk=2048 runtime 1.65 GiB, total 16.44 GiB.</text>
+</svg>

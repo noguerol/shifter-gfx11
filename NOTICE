@@ -1,0 +1,35 @@
+shifter-gfx11
+Copyright 2026 shifter-gfx11 contributors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this project or its model artifacts except in compliance with
+the License. You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software and model
+artifacts distributed under the License are distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+Attribution and upstream works
+------------------------------
+
+The model checkpoint `qwen4-e1-smooth12`, its overlays (LUT3-G64 dense packs and
+E5-6K distilled routers) and the `mtp3-e6-balanced` speculative drafter are
+derived from / built for the following Apache-2.0 works:
+
+- Qwen/Qwen4-35B-A3B (Qwen Team, Alibaba) — base model, Apache License 2.0.
+- turboderp/Qwen4-35B-A3B-exl3 — EXL3 checkpoint format and quantization
+  baseline, Apache License 2.0.
+- busterwood/shifter-780m — inference engine foundation, Apache License 2.0.
+- ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF — companion vision projector
+  `mmproj-Qwen4-35B-A3B-BF16.gguf` (redistributed here) and SSD Engram table
+  `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf` (external, not redistributed here),
+  Apache License 2.0.
+- unsloth/Qwen4-35B-A3B-GGUF — alternative companion Engram / vision projector
+  files (external), Apache License 2.0.
+
+All other third-party components retain their original licenses and notices.
+This project is not affiliated with or endorsed by the above projects or AMD.

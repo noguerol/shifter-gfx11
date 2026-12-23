@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" data-vc-generated-classes="cls:19" viewBox="0 0 2400 1260">
+  <defs>
+    <style>
+      .cls-1{fill:#f4f1ea}
+      .cls-2{fill:#001aff}
+      .cls-3{fill:#000000;stroke:#000000;stroke-width:2}
+      .cls-4{fill:#000000;stroke:#ffffff;stroke-width:2}
+      .cls-5{font-family:&apos;IBM Plex Mono&apos;, monospace;font-size:27px;font-weight:600;fill:#000000;letter-spacing:1.2px}
+      .cls-6{font-family:&apos;IBM Plex Mono&apos;, monospace;font-size:25px;fill:#000000}
+      .cls-7{font-family:&apos;IBM Plex Mono&apos;, monospace;font-size:28px;font-weight:600;fill:#001aff;letter-spacing:1.6px}
+      .cls-8{font-family:Silkscreen, sans-serif;font-size:128px;fill:#000000;letter-spacing:-1.5px}
+      .cls-9{font-family:&apos;Inter Tight&apos;, sans-serif;font-size:76px;font-weight:600;fill:#000000}
+      .cls-10{font-family:&apos;IBM Plex Mono&apos;, monospace;font-size:25px;fill:#000000;letter-spacing:0.4px}
+      .cls-11{font-family:&apos;Inter Tight&apos;, sans-serif;font-size:38px;fill:#000000}
+      .cls-12{font-family:&apos;IBM Plex Mono&apos;, monospace;font-size:21px;fill:#000000;letter-spacing:0.4px}
+      .cls-13{font-family:Inter, sans-serif;font-size:112px;font-weight:600;fill:#ffffff;letter-spacing:-1px}
+      .cls-14{font-family:&apos;Inter Tight&apos;, sans-serif;font-size:40px;font-weight:600;fill:#ffffff}
+      .cls-15{font-family:&apos;IBM Plex Mono&apos;, monospace;font-size:27px;font-weight:600;fill:#ffffff;letter-spacing:1px}
+      .cls-16{font-family:&apos;Inter Tight&apos;, sans-serif;font-size:28px;fill:#ffffff}
+      .cls-17{font-family:Inter, sans-serif;font-size:76px;font-weight:600;fill:#ffffff;letter-spacing:-1px}
+      .cls-18{font-family:&apos;IBM Plex Mono&apos;, monospace;font-size:25px;fill:#ffffff}
+      .cls-19{font-family:&apos;Inter Tight&apos;, sans-serif;font-size:32px;font-weight:600;fill:#ffffff}
+    </style>
+  </defs>
+  <title>OFF / shifter-gfx11 — Qwen4-35B-A3B on HX 370 (35 W)</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <rect id="paper" x="0" y="0" width="2400" height="1260" class="cls-1"/>
+    <rect id="signal-blue-panel" x="1560" y="0" width="840" height="1260" class="cls-2"/>
+    <g id="registration-marks">
+      <line x1="54" y1="64" x2="74" y2="64" class="cls-3"/>
+      <line x1="64" y1="54" x2="64" y2="74" class="cls-3"/>
+      <line x1="1486" y1="64" x2="1506" y2="64" class="cls-3"/>
+      <line x1="1496" y1="54" x2="1496" y2="74" class="cls-3"/>
+      <line x1="54" y1="1196" x2="74" y2="1196" class="cls-3"/>
+      <line x1="64" y1="1186" x2="64" y2="1206" class="cls-3"/>
+      <line x1="1486" y1="1196" x2="1506" y2="1196" class="cls-3"/>
+      <line x1="1496" y1="1186" x2="1496" y2="1206" class="cls-3"/>
+    </g>
+    <g id="off-logo">
+      <image width="100" height="82" transform="matrix(1 0 0 1 96 64)" preserveAspectRatio="none" xlink:href="data:image/png;base64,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"/>
+    </g>
+    <line x1="96" y1="170" x2="1480" y2="170" class="cls-3"/>
+    <line x1="96" y1="1140" x2="1480" y2="1140" class="cls-3"/>
+    <line x1="1624" y1="388" x2="2336" y2="388" class="cls-4"/>
+    <line x1="1624" y1="636" x2="2336" y2="636" class="cls-4"/>
+    <line x1="1624" y1="884" x2="2336" y2="884" class="cls-4"/>
+    <g id="metric-context">
+      <line x1="1624" y1="1112" x2="2336" y2="1112" class="cls-4"/>
+    </g>
+    <text id="header-kicker" transform="matrix(1 0 0 1 1185.35 108)" x="0" y="0" xml:space="preserve" class="cls-5"><tspan x="0" y="0">OFF / ENGINEERING</tspan></text>
+    <text id="header-spec" transform="matrix(1 0 0 1 1043 144)" x="0" y="0" xml:space="preserve" class="cls-6"><tspan x="0" y="0">HX 370 --&gt; RADEON 890M @ 35 W</tspan></text>
+    <text id="kicker" transform="matrix(1 0 0 1 96 267)" x="0" y="0" xml:space="preserve" class="cls-7"><tspan x="0" y="0">EXPERIMENTAL RELEASE FOR AGENTIC USE-CASES</tspan></text>
+    <text id="repo-title" transform="matrix(1 0 0 1 96 424)" x="0" y="0" xml:space="preserve" class="cls-8"><tspan x="0" y="0">SHIFTER-GFX11</tspan></text>
+    <text id="model-name" transform="matrix(1 0 0 1 96 528)" x="0" y="0" xml:space="preserve" class="cls-9"><tspan x="0" y="0">Qwen4-35B-A3B @ AMD 890M</tspan></text>
+    <text id="stack-spec" transform="matrix(1 0 0 1 96 582)" x="0" y="0" xml:space="preserve" class="cls-10"><tspan x="0" y="0">CALIBRATED EXL3 HYBRID · SPARSE Q4 KV/QSA · MTP3 DRAFTER · 24 GB+ APUS</tspan></text>
+    <text id="tagline-1" transform="matrix(1 0 0 1 96 653)" x="0" y="0" xml:space="preserve" class="cls-11"><tspan x="0" y="0">A pure-Vulkan fork of shifter-780M, now tuned for 890M machines</tspan></text>
+    <text id="tagline-2" transform="matrix(1 0 0 1 96 701)" x="0" y="0" xml:space="preserve" class="cls-11"><tspan x="0" y="0">and agentic use cases: long context and multi-slot serving.</tspan><tspan x="0" y="91.2">With a custom hybrid exl3 / shifter model</tspan><tspan x="0" y="136.8">that it&apos;s a frankenstein monster but runs fast.</tspan></text>
+    <text id="footer-meta" transform="matrix(1 0 0 1 96 1200.225)" x="0" y="0" xml:space="preserve" class="cls-12"><tspan x="0" y="0">OFF / 2026-12-23</tspan></text>
+    <text transform="matrix(1 0 0 1 1624 294)" x="0" y="0" xml:space="preserve" class="cls-13"><tspan x="0" y="0">63.8</tspan></text>
+    <text transform="matrix(1 0 0 1 1884.17 246.852)" x="0" y="0" xml:space="preserve" class="cls-14"><tspan x="0" y="0">tok/s</tspan></text>
+    <text transform="matrix(1 0 0 1 1624 332)" x="0" y="0" xml:space="preserve" class="cls-15"><tspan x="0" y="0">SINGLE-SLOT DECODE · CODE</tspan></text>
+    <text transform="matrix(1 0 0 1 1624 370)" x="0" y="0" xml:space="preserve" class="cls-16"><tspan x="0" y="0">prose 56.3 · copy 107.8 tok/s</tspan></text>
+    <text transform="matrix(1 0 0 1 1624 542)" x="0" y="0" xml:space="preserve" class="cls-13"><tspan x="0" y="0">1,059</tspan></text>
+    <text transform="matrix(1 0 0 1 1930 491.609)" x="0" y="0" xml:space="preserve" class="cls-14"><tspan x="0" y="0">tok/s</tspan></text>
+    <text transform="matrix(1 0 0 1 1624 580)" x="0" y="0" xml:space="preserve" class="cls-15"><tspan x="0" y="0">COLD PREFILL · 32K TOKENS</tspan></text>
+    <text transform="matrix(1 0 0 1 1624 618)" x="0" y="0" xml:space="preserve" class="cls-16"><tspan x="0" y="0">4K 938–982 · 16K 1,056–1,063 tok/s</tspan></text>
+    <text transform="matrix(1 0 0 1 1624 790)" x="0" y="0" xml:space="preserve" class="cls-13"><tspan x="0" y="0">88.7</tspan></text>
+    <text transform="matrix(1 0 0 1 1884.17 739.609)" x="0" y="0" xml:space="preserve" class="cls-14"><tspan x="0" y="0">tok/s</tspan></text>
+    <text transform="matrix(1 0 0 1 1624 828)" x="0" y="0" xml:space="preserve" class="cls-15"><tspan x="0" y="0">MULTI-SLOT AGGREGATE DECODE · B=4</tspan></text>
+    <text transform="matrix(1 0 0 1 1624 866)" x="0" y="0" xml:space="preserve" class="cls-16"><tspan x="0" y="0">B=2 64.5 · B=3 82.5 tok/s · per-slot 22.2</tspan></text>
+    <text transform="matrix(1 0 0 1 1624 948)" x="0" y="0" xml:space="preserve" class="cls-15"><tspan x="0" y="0">QUALITY </tspan></text>
+    <text transform="matrix(1 0 0 1 1624 1045)" x="0" y="0" xml:space="preserve" class="cls-17"><tspan x="0" y="0">78.0%</tspan></text>
+    <text transform="matrix(1 0 0 1 1624 1082)" x="0" y="0" xml:space="preserve" class="cls-18"><tspan x="0" y="0">MMLU-300 · 234/300</tspan></text>
+    <text transform="matrix(1 0 0 1 2000 1045)" x="0" y="0" xml:space="preserve" class="cls-17"><tspan x="0" y="0">96.0%</tspan></text>
+    <text transform="matrix(1 0 0 1 2000 1082)" x="0" y="0" xml:space="preserve" class="cls-18"><tspan x="0" y="0">GSM8K-100 · 96/100</tspan></text>
+    <text transform="matrix(1 0 0 1 1624 1173)" x="0" y="0" xml:space="preserve" class="cls-19"><tspan x="0" y="0">256k / 128k x2 @ 32gb</tspan></text>
+  </g>
+</svg>

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="530" viewBox="0 0 960 530" role="img">
+<title>Long-context verification on HX 370 (35 W)</title>
+<desc>Bar chart: 32K, 64K, 96K, 128K and 260K filled prompts pass; 262,144 is configured capacity; profiles include 1x256K, 2x128K, 4x64K on 32 GB.</desc>
+<rect x="0.5" y="0.5" width="959.0" height="529.0" fill="#0d1117" stroke="#30363d" stroke-width="1" rx="12.0"/>
+<text x="26.0" y="34.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#e6edf3" text-anchor="start">Long-context verification on HX 370 (35 W)</text>
+<text x="26.0" y="55.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#8b949e" text-anchor="start">Filled prompt lengths · blue = pass · dashed = configured capacity 262,144</text>
+<line x1="140.0" y1="110.0" x2="140.0" y2="390.0" stroke="#30363d" stroke-width="1.4"/>
+<text x="140.0" y="410.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="middle">0</text>
+<line x1="327.4" y1="110.0" x2="327.4" y2="390.0" stroke="#30363d" stroke-width="1"/>
+<text x="327.4" y="410.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="middle">64K</text>
+<line x1="514.8" y1="110.0" x2="514.8" y2="390.0" stroke="#30363d" stroke-width="1"/>
+<text x="514.8" y="410.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="middle">128K</text>
+<line x1="702.2" y1="110.0" x2="702.2" y2="390.0" stroke="#30363d" stroke-width="1"/>
+<text x="702.2" y="410.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="middle">192K</text>
+<line x1="889.5" y1="110.0" x2="889.5" y2="390.0" stroke="#30363d" stroke-width="1"/>
+<text x="889.5" y="410.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="middle">256K</text>
+<line x1="889.5" y1="102.0" x2="889.5" y2="394.0" stroke="#0969da" stroke-width="2" stroke-dasharray="5 3"/>
+<text x="884.5" y="98.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#e6edf3" text-anchor="end">configured capacity 262,144</text>
+<text x="126.0" y="154.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.0" font-weight="700" fill="#e6edf3" text-anchor="end">32K</text>
+<rect x="140.0" y="137.0" width="93.8" height="26.0" fill="#0969da" stroke="#30363d" stroke-width="1"/>
+<text x="241.8" y="154.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#8b949e" text-anchor="start">32,790 tok · 7/7 needles + multi-hop</text>
+<text x="126.0" y="202.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.0" font-weight="700" fill="#e6edf3" text-anchor="end">64K</text>
+<rect x="140.0" y="185.0" width="187.4" height="26.0" fill="#0969da" stroke="#30363d" stroke-width="1"/>
+<text x="335.4" y="202.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#8b949e" text-anchor="start">65,557 tok · 7/7 needles + multi-hop</text>
+<text x="126.0" y="250.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.0" font-weight="700" fill="#e6edf3" text-anchor="end">96K</text>
+<rect x="140.0" y="233.0" width="281.1" height="26.0" fill="#0969da" stroke="#30363d" stroke-width="1"/>
+<text x="429.1" y="250.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#8b949e" text-anchor="start">98,327 tok · 7/7 needles + multi-hop</text>
+<text x="126.0" y="298.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.0" font-weight="700" fill="#e6edf3" text-anchor="end">128K</text>
+<rect x="140.0" y="281.0" width="371.8" height="26.0" fill="#0969da" stroke="#30363d" stroke-width="1"/>
+<text x="519.8" y="298.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#8b949e" text-anchor="start">130,021 tok · 7/7 needles + multi-hop</text>
+<text x="126.0" y="346.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.0" font-weight="700" fill="#e6edf3" text-anchor="end">260K</text>
+<rect x="140.0" y="329.0" width="743.5" height="26.0" fill="#0969da" stroke="#30363d" stroke-width="1"/>
+<text x="891.5" y="346.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#8b949e" text-anchor="start">260,023 tok · 7/7 needles + multi-hop + cross-position</text>
+<text x="26.0" y="448.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">Long-context needle matrix: 4 contexts × 7 positions (2–98%) pass 28/28 needles + 4/4 multi-hop; 260K passes 7/7 + 1/1 multi-hop.</text>
+<text x="26.0" y="465.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">Memory profiles: 32 GB 1×256K single-slot (259,921 tokens, peak 16.43 GiB of 20.67 GiB heap), 2×128K (2/2), 4×64K (4/4).</text>
+<text x="26.0" y="482.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">24 GB profile (17.5 GiB cap test): 1×128K (1/1) and 2×64K (2/2 unique code recall); real 24 GB hardware validation pending.</text>
+</svg>

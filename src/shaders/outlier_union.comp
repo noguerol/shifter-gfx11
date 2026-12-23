@@ -1,0 +1,64 @@
+#version 460
+// Prefill INT8 projections, outlier columns: the union of the outlier columns
+// of T A8 records (one segment), as a sorted list ucols = [U, c_0 .. c_U-1],
+// and each record's outliers' ranks in that list (record words 66 + q).
+// Uses parallel subgroup+WG prefix sum for rank0 (eliminates serial 256-iter loop).
+#include "common.glsl"
+layout(local_size_x = 256) in;
+layout(constant_id = 0) const uint A8_REC_STRIDE = 4608;
+layout(push_constant, scalar) uniform P { uint64_t a8, ucols; uint T, K; } p;
+shared uint bits[256];
+shared uint rank0[256];
+shared uint wTot[8];
+
+void main() {
+  uint tid = gl_LocalInvocationID.x;
+  uint sg = gl_SubgroupID, lane = gl_SubgroupInvocationID;
+  bits[tid] = 0u;
+  barrier();
+  for (uint t = tid; t < p.T; t += 256u) {
+    U32 r = U32(p.a8 + uint64_t(t) * A8_REC_STRIDE);
+    uint no = r.v[1];
+    for (uint q = 0u; q < no; ++q) {
+      uint c = r.v[2u + q], m = 1u << (c & 31u);
+      if ((bits[c >> 5] & m) == 0u) atomicOr(bits[c >> 5], m);
+    }
+  }
+  barrier();
+  uint nWords = p.K >> 5;
+  uint b = (tid < nWords) ? bits[tid] : 0u;
+  uint cnt = bitCount(b);
+  uint sgEx = subgroupExclusiveAdd(cnt);
+  uint sgSum = subgroupAdd(cnt);
+  if (lane == 0u) wTot[sg] = sgSum;
+  barrier();
+  uint wBase = 0u;
+  for (uint w = 0u; w < 8u; ++w) {
+    if (w < sg) wBase += wTot[w];
+  }
+  uint rk = wBase + sgEx;
+  if (tid < nWords) {
+    rank0[tid] = rk;
+    U32 UC = U32(p.ucols);
+    uint bw = b;
+    while (bw != 0u) {
+      uint i = findLSB(bw);
+      bw &= bw - 1u;
+      UC.v[1u + rk++] = tid * 32u + i;
+    }
+  }
+  if (tid == 0u) {
+    uint tot = 0u;
+    for (uint w = 0u; w < 8u; ++w) tot += wTot[w];
+    U32(p.ucols).v[0] = tot;
+  }
+  barrier();
+  for (uint t = tid; t < p.T; t += 256u) {
+    U32 r = U32(p.a8 + uint64_t(t) * A8_REC_STRIDE);
+    uint no = r.v[1];
+    for (uint q = 0u; q < no; ++q) {
+      uint c = r.v[2u + q];
+      r.v[66u + q] = rank0[c >> 5] + bitCount(bits[c >> 5] & ((1u << (c & 31u)) - 1u));
+    }
+  }
+}

@@ -1,0 +1,46 @@
+#version 460
+// Tarea #1: Expand FWHT-256 + INT4-G64 clip-opt W_up [HCD, 256] into temporary INT8 + per-row bf16 scale
+// for prefill qwen4_hc_up_mix_gemm so the duplicated ~168 MiB INT8 W_up copy can be dropped completely!
+#include "common.glsl"
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 128) in; // 1 row per workgroup (2 elements/thread = 256 cols)
+
+layout(push_constant, scalar) uniform P {
+  uint64_t w4, scale4, outI8, outScale;
+  uint rows, pad_;
+} p;
+
+shared float sRowMax[4];
+
+void main() {
+  uint row = gl_WorkGroupID.x;
+  if (row >= p.rows) return;
+  uint tid = gl_LocalInvocationID.x;
+  uint64_t src = p.w4 + uint64_t(row) * 128u;
+  uint64_t scAddr = p.scale4 + uint64_t(row) * 8u; // 4 bf16 scales (G64)
+
+  uint b = uint(U8(src + tid).v[0]);
+  uint g = tid >> 5u; // 0..3 (32 bytes = 64 nibbles per group)
+  float sf = bf16_at(scAddr, g);
+  float v0 = float(int(b & 0xFu) - 8) * sf;
+  float v1 = float(int(b >> 4u) - 8) * sf;
+
+  float lm = subgroupMax(max(abs(v0), abs(v1)));
+  if (gl_SubgroupInvocationID == 0u) sRowMax[gl_SubgroupID] = lm;
+  barrier();
+  float amax = max(max(sRowMax[0], sRowMax[1]), max(sRowMax[2], sRowMax[3]));
+  float rowSc = (amax > 0.0) ? (amax / 127.0) : 1.0;
+  float inv = (amax > 0.0) ? (127.0 / amax) : 0.0;
+
+  if (tid == 0u) {
+    uint bits = floatBitsToUint(rowSc);
+    uint bf = (bits + 0x7FFFu + ((bits >> 16u) & 1u)) >> 16u;
+    U16(p.outScale + uint64_t(row) * 2u).v[0] = uint16_t(bf);
+  }
+  int q0 = clamp(int(round(v0 * inv)), -127, 127);
+  int q1 = clamp(int(round(v1 * inv)), -127, 127);
+  uint64_t dst = p.outI8 + uint64_t(row) * 256u + uint64_t(tid) * 2u;
+  U8(dst).v[0] = uint8_t(q0 & 0xFF);
+  U8(dst + 1u).v[0] = uint8_t(q1 & 0xFF);
+}

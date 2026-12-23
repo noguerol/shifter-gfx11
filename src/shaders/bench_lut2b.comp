@@ -1,0 +1,70 @@
+#version 460
+// 1A feasibility microbenchmark: hardware-friendly 2-bit packed GEMV (zero subgroupShuffle!)
+// Each uint32 holds 16 weights (2 bits each). Decodes 16 weights -> 4x packed INT8 quads and
+// dots against 4x packed INT8 activation quads via dotPacked4x8EXT.
+// MODE=0: direct arithmetic shift/bias (affine 2-bit: w = q - 2 or ternary {-1,0,+1}).
+// MODE=1: 4-entry LUT in registers (for non-uniform / Lloyd-Max / ternary 2-bit codebooks).
+#include "common.glsl"
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 128) in;
+layout(constant_id = 0) const uint MODE = 0;
+
+layout(push_constant, scalar) uniform P {
+  uint64_t w, a8, scaleOut, out_;
+  uint K, rows;
+} p;
+
+uint dec_affine(uint bits8) {
+  // Unpack 4 x 2-bit codes in bits [7:0] -> 4 signed int8 lanes: q - 2 (range -2..+1)
+  uint x = (bits8 & 0x3u)
+         | ((bits8 & 0xCu) << 6u)
+         | ((bits8 & 0x30u) << 12u)
+         | ((bits8 & 0xC0u) << 18u);
+  return x - 0x02020202u;
+}
+
+uint dec_lut4(uint bits8, uint lutPack) {
+  // lutPack holds 4 signed int8 entries at bytes 0..3 (ternary/non-uniform codebook).
+  uint b0 = (lutPack >> ((bits8 & 0x3u) << 3u)) & 0xFFu;
+  uint b1 = (lutPack >> (((bits8 >> 2u) & 0x3u) << 3u)) & 0xFFu;
+  uint b2 = (lutPack >> (((bits8 >> 4u) & 0x3u) << 3u)) & 0xFFu;
+  uint b3 = (lutPack >> (((bits8 >> 6u) & 0x3u) << 3u)) & 0xFFu;
+  return b0 | (b1 << 8u) | (b2 << 16u) | (b3 << 24u);
+}
+
+void main() {
+  uint lane = gl_SubgroupInvocationID;
+  uint r = gl_WorkGroupID.x * 4u + gl_SubgroupID;
+  if (r >= p.rows) return;
+
+  uint wordsPerRow = p.K >> 4u; // 16 weights per uint32
+  U32 W = U32(p.w + uint64_t(r) * wordsPerRow * 4u);
+  V4U X4 = V4U(p.a8);
+  const uint lutPack = 0x000100FFu; // example ternary {-1, 0, +1, 0}
+
+  int acc = 0;
+  for (uint wi = lane; wi < wordsPerRow; wi += 32u) {
+    uint pw = W.v[wi];
+    uvec4 x = X4.v[wi];
+    uint q0, q1, q2, q3;
+    if (MODE == 0u) {
+      q0 = dec_affine(pw);
+      q1 = dec_affine(pw >> 8u);
+      q2 = dec_affine(pw >> 16u);
+      q3 = dec_affine(pw >> 24u);
+    } else {
+      q0 = dec_lut4(pw, lutPack);
+      q1 = dec_lut4(pw >> 8u, lutPack);
+      q2 = dec_lut4(pw >> 16u, lutPack);
+      q3 = dec_lut4(pw >> 24u, lutPack);
+    }
+    acc += dotPacked4x8EXT(int(q0), int(x.x))
+         + dotPacked4x8EXT(int(q1), int(x.y))
+         + dotPacked4x8EXT(int(q2), int(x.z))
+         + dotPacked4x8EXT(int(q3), int(x.w));
+  }
+  acc = subgroupAdd(acc);
+  if (lane == 0u) {
+    F32(p.out_).v[r] = float(acc) * F32(p.scaleOut).v[r];
+  }
+}

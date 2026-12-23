@@ -1,0 +1,546 @@
+{
+  "label": "qwen4-e1-smooth12-deep",
+  "task": "formats_depth_matrix",
+  "timestamp_utc": "2026-12-23T16:28:05.905201+00:00",
+  "server_url": "http://127.0.0.1:8081/v1",
+  "model": "qwen4",
+  "seed": 1234,
+  "tokenizer": "models/qwen4/tokenizer.json",
+  "corpus": "ctx-corpus",
+  "corpus_files": [
+    {
+      "path": "11.txt",
+      "bytes": 151191,
+      "sha256": "a3a27f8edbf7fcd9b8ba8435494440e24952deaa3e2f2d65192d4cb7ca403754"
+    },
+    {
+      "path": "1342.txt",
+      "bytes": 738046,
+      "sha256": "81300b79e8a8d65ac530a97578417d06137e3bbc90622a10a65e5036183d2500"
+    },
+    {
+      "path": "1661.txt",
+      "bytes": 607504,
+      "sha256": "b9c105a5c0cf9fcb37c7d0211658851ed56074519c9455d15e20f04c0c5a3174"
+    },
+    {
+      "path": "2701.txt",
+      "bytes": 1234646,
+      "sha256": "f12eb530502755ef2b8f535e2ecef3e95802eab584e60ac7992ccf856256fdbe"
+    },
+    {
+      "path": "5200.txt",
+      "bytes": 119999,
+      "sha256": "6b023bfbb6c951841325554a588b6d88a8cf5d117d52fd3ffb2790c1089caf77"
+    },
+    {
+      "path": "74.txt",
+      "bytes": 405783,
+      "sha256": "fe74f3e43a7c0a0d0189b40ce966ce73795559b63076ccc0ea2e8ba2b9a9b213"
+    },
+    {
+      "path": "84.txt",
+      "bytes": 421633,
+      "sha256": "06c37d2c52d208d3d81eb12c3b10b5edbd7728b73554325ddceadbe2fb427e77"
+    },
+    {
+      "path": "98.txt",
+      "bytes": 771600,
+      "sha256": "e3dfeb67feb904ac0f73a35204a175c58248422c2be8556802cb8820d958d67c"
+    }
+  ],
+  "context": 65536,
+  "depths": [
+    50.0
+  ],
+  "cases": [
+    "agentic_read_file",
+    "agentic_edit_file",
+    "agentic_run_command",
+    "json_schema",
+    "code_fix",
+    "code_write",
+    "prose_es",
+    "xml_doc",
+    "qwen_tool_xml"
+  ],
+  "overall": {
+    "n": 9,
+    "passed": 9,
+    "correct": 9,
+    "malformed": 0,
+    "truncated": 0,
+    "pass_rate": 1.0,
+    "malformed_rate": 0.0
+  },
+  "by_case": {
+    "agentic_read_file": {
+      "n": 1,
+      "passed": 1,
+      "correct": 1,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    },
+    "agentic_edit_file": {
+      "n": 1,
+      "passed": 1,
+      "correct": 1,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    },
+    "agentic_run_command": {
+      "n": 1,
+      "passed": 1,
+      "correct": 1,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    },
+    "json_schema": {
+      "n": 1,
+      "passed": 1,
+      "correct": 1,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    },
+    "code_fix": {
+      "n": 1,
+      "passed": 1,
+      "correct": 1,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    },
+    "code_write": {
+      "n": 1,
+      "passed": 1,
+      "correct": 1,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    },
+    "prose_es": {
+      "n": 1,
+      "passed": 1,
+      "correct": 1,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    },
+    "xml_doc": {
+      "n": 1,
+      "passed": 1,
+      "correct": 1,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    },
+    "qwen_tool_xml": {
+      "n": 1,
+      "passed": 1,
+      "correct": 1,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    }
+  },
+  "by_depth": {
+    "50": {
+      "n": 9,
+      "passed": 9,
+      "correct": 9,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    }
+  },
+  "by_category": {
+    "code": {
+      "n": 2,
+      "passed": 2,
+      "correct": 2,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    },
+    "json": {
+      "n": 1,
+      "passed": 1,
+      "correct": 1,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    },
+    "prose": {
+      "n": 1,
+      "passed": 1,
+      "correct": 1,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    },
+    "tool_call": {
+      "n": 3,
+      "passed": 3,
+      "correct": 3,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    },
+    "xml": {
+      "n": 1,
+      "passed": 1,
+      "correct": 1,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    },
+    "xml_tool": {
+      "n": 1,
+      "passed": 1,
+      "correct": 1,
+      "malformed": 0,
+      "truncated": 0,
+      "pass_rate": 1.0,
+      "malformed_rate": 0.0
+    }
+  },
+  "rows": [
+    {
+      "task": "format_depth",
+      "category": "tool_call",
+      "case": "agentic_read_file",
+      "depth_pct": 50.0,
+      "context_target": 65536,
+      "prompt_tokens": 65949,
+      "completion_tokens": 50,
+      "finish": "tool_calls",
+      "latency_s": 65.423,
+      "correct": true,
+      "malformed": false,
+      "malformed_flags": [],
+      "truncated": false,
+      "pass": true,
+      "hygiene": {
+        "empty": true,
+        "control_token_leak": false,
+        "replacement_char": false,
+        "nul": false,
+        "truncated": false,
+        "rep8_pct": 0.0,
+        "flags": [
+          "empty"
+        ],
+        "malformed_hygiene": true
+      },
+      "out": "",
+      "error": null,
+      "got_name": "read_file",
+      "got_args": {
+        "path": "README.md",
+        "start_line": 1,
+        "end_line": 80
+      },
+      "parse_error": null,
+      "prompt_sha256": "5f8e7a4e721d8902b7e434641fa4d684f1eb3b1919210226f20b3932aa99f961"
+    },
+    {
+      "task": "format_depth",
+      "category": "tool_call",
+      "case": "agentic_edit_file",
+      "depth_pct": 50.0,
+      "context_target": 65536,
+      "prompt_tokens": 65949,
+      "completion_tokens": 56,
+      "finish": "tool_calls",
+      "latency_s": 65.84,
+      "correct": true,
+      "malformed": false,
+      "malformed_flags": [],
+      "truncated": false,
+      "pass": true,
+      "hygiene": {
+        "empty": true,
+        "control_token_leak": false,
+        "replacement_char": false,
+        "nul": false,
+        "truncated": false,
+        "rep8_pct": 0.0,
+        "flags": [
+          "empty"
+        ],
+        "malformed_hygiene": true
+      },
+      "out": "",
+      "error": null,
+      "got_name": "edit_file",
+      "got_args": {
+        "path": "src/app.py",
+        "target": "return a - b",
+        "replacement": "return a + b"
+      },
+      "parse_error": null,
+      "prompt_sha256": "a0df3c172dc97f6456fe7b69af5849a6b09c44cb366d41fef371f02f0bc6d055"
+    },
+    {
+      "task": "format_depth",
+      "category": "tool_call",
+      "case": "agentic_run_command",
+      "depth_pct": 50.0,
+      "context_target": 65536,
+      "prompt_tokens": 65949,
+      "completion_tokens": 43,
+      "finish": "tool_calls",
+      "latency_s": 65.634,
+      "correct": true,
+      "malformed": false,
+      "malformed_flags": [],
+      "truncated": false,
+      "pass": true,
+      "hygiene": {
+        "empty": true,
+        "control_token_leak": false,
+        "replacement_char": false,
+        "nul": false,
+        "truncated": false,
+        "rep8_pct": 0.0,
+        "flags": [
+          "empty"
+        ],
+        "malformed_hygiene": true
+      },
+      "out": "",
+      "error": null,
+      "got_name": "run_command",
+      "got_args": {
+        "command": "pytest -q tests",
+        "timeout_s": 45
+      },
+      "parse_error": null,
+      "prompt_sha256": "e58043d65eb28822e9bf70049be7247b516c12300cae97534bdea6ffab8fca55"
+    },
+    {
+      "task": "format_depth",
+      "category": "json",
+      "case": "json_schema",
+      "depth_pct": 50.0,
+      "context_target": 65536,
+      "prompt_tokens": 65559,
+      "completion_tokens": 27,
+      "finish": "stop",
+      "latency_s": 65.303,
+      "correct": true,
+      "malformed": false,
+      "malformed_flags": [],
+      "truncated": false,
+      "pass": true,
+      "hygiene": {
+        "empty": false,
+        "control_token_leak": false,
+        "replacement_char": false,
+        "nul": false,
+        "truncated": false,
+        "rep8_pct": 0.0,
+        "flags": [],
+        "malformed_hygiene": false
+      },
+      "out": "{\"project\": \"orchid\", \"version\": 3, \"stable\": true, \"tags\": [\"a\", \"b\"]}",
+      "error": null,
+      "got": {
+        "project": "orchid",
+        "version": 3,
+        "stable": true,
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      "parse_error": null,
+      "prompt_sha256": "df81cf6a04436f7298fe553c081e847ada93bf5546724fb87e2d398cfcc591bb"
+    },
+    {
+      "task": "format_depth",
+      "category": "code",
+      "case": "code_fix",
+      "depth_pct": 50.0,
+      "context_target": 65536,
+      "prompt_tokens": 65559,
+      "completion_tokens": 17,
+      "finish": "stop",
+      "latency_s": 65.041,
+      "correct": true,
+      "malformed": false,
+      "malformed_flags": [],
+      "truncated": false,
+      "pass": true,
+      "hygiene": {
+        "empty": false,
+        "control_token_leak": false,
+        "replacement_char": false,
+        "nul": false,
+        "truncated": false,
+        "rep8_pct": 0.0,
+        "flags": [],
+        "malformed_hygiene": false
+      },
+      "out": "```python\ndef add(a, b):\n    return a + b\n```",
+      "error": null,
+      "parse_error": null,
+      "syntax_ok": true,
+      "runtime_error": null,
+      "prompt_sha256": "87ff80fe13a758b612bd9919c47da88e9690fe5559ddda34d366803f7da6e41d"
+    },
+    {
+      "task": "format_depth",
+      "category": "code",
+      "case": "code_write",
+      "depth_pct": 50.0,
+      "context_target": 65536,
+      "prompt_tokens": 65559,
+      "completion_tokens": 33,
+      "finish": "stop",
+      "latency_s": 65.385,
+      "correct": true,
+      "malformed": false,
+      "malformed_flags": [],
+      "truncated": false,
+      "pass": true,
+      "hygiene": {
+        "empty": false,
+        "control_token_leak": false,
+        "replacement_char": false,
+        "nul": false,
+        "truncated": false,
+        "rep8_pct": 0.0,
+        "flags": [],
+        "malformed_hygiene": false
+      },
+      "out": "```python\ndef is_even(n):\n    \"\"\"Return True if n is even, False otherwise.\"\"\"\n    return n % 2 == 0\n```",
+      "error": null,
+      "parse_error": null,
+      "syntax_ok": true,
+      "runtime_error": null,
+      "prompt_sha256": "8c50a6ce4798da7e2dd37e16d687437e6d355448d61618cab4ca6749540b7190"
+    },
+    {
+      "task": "format_depth",
+      "category": "prose",
+      "case": "prose_es",
+      "depth_pct": 50.0,
+      "context_target": 65536,
+      "prompt_tokens": 65559,
+      "completion_tokens": 178,
+      "finish": "stop",
+      "latency_s": 69.072,
+      "correct": true,
+      "malformed": false,
+      "malformed_flags": [],
+      "truncated": false,
+      "pass": true,
+      "hygiene": {
+        "empty": false,
+        "control_token_leak": false,
+        "replacement_char": false,
+        "nul": false,
+        "truncated": false,
+        "rep8_pct": 0.0,
+        "flags": [],
+        "malformed_hygiene": false
+      },
+      "out": "La cuantización por trellis es una técnica de procesamiento de señales en la que el canal se divide en múltiples niveles de decisión escalonados a lo largo del tiempo, de modo que el receptor recorre un diagrama de estados (el trellis) para estimar la secuencia más probable de símbolos transmitidos. La rotación de Hadamard reduce el error porque aplica una transformación ortogonal que dispersa la energía de las señales en todas las dimensiones, evitando que los puntos de la constelación queden alineados en ejes y haciendo que las distancias euclídeas entre símbolos sean mayores y más uniformes, lo que disminuye la probabilidad de confusión ante ruido o interferencias. En conjunto, la combinación de trellis y Hadamard permite que el sistema corrige errores de forma más eficiente sin aumentar la potencia de transmisión.",
+      "error": null,
+      "missing_terms": [],
+      "words": 132,
+      "sentences": 3,
+      "prompt_sha256": "7ed234a3197fafedc1b9c214a96d06092a437112c53a72b4368b64b42088b886"
+    },
+    {
+      "task": "format_depth",
+      "category": "xml",
+      "case": "xml_doc",
+      "depth_pct": 50.0,
+      "context_target": 65536,
+      "prompt_tokens": 65559,
+      "completion_tokens": 21,
+      "finish": "stop",
+      "latency_s": 65.153,
+      "correct": true,
+      "malformed": false,
+      "malformed_flags": [],
+      "truncated": false,
+      "pass": true,
+      "hygiene": {
+        "empty": false,
+        "control_token_leak": false,
+        "replacement_char": false,
+        "nul": false,
+        "truncated": false,
+        "rep8_pct": 0.0,
+        "flags": [],
+        "malformed_hygiene": false
+      },
+      "out": "<report id=\"42\"><status>ok</status><owner>ops</owner></report>",
+      "error": null,
+      "got": {
+        "status": "ok",
+        "owner": "ops"
+      },
+      "parse_error": null,
+      "prompt_sha256": "6f75b1b15f3df8fb379cb65f1bb6fba745e55f6a7d0ee322a9ebf84d3876866f"
+    },
+    {
+      "task": "format_depth",
+      "category": "xml_tool",
+      "case": "qwen_tool_xml",
+      "depth_pct": 50.0,
+      "context_target": 65536,
+      "prompt_tokens": 65555,
+      "completion_tokens": 45,
+      "finish": "stop",
+      "latency_s": 65.39,
+      "correct": true,
+      "malformed": false,
+      "malformed_flags": [],
+      "truncated": false,
+      "pass": true,
+      "hygiene": {
+        "empty": false,
+        "control_token_leak": false,
+        "replacement_char": false,
+        "nul": false,
+        "truncated": false,
+        "rep8_pct": 0.0,
+        "flags": [],
+        "malformed_hygiene": false
+      },
+      "out": "<function=edit_file>\n<parameter=path>\nREADME.md\n</parameter>\n<parameter=target>\nold\n</parameter>\n<parameter=replacement>\nnew\n</parameter>\n</function>",
+      "error": null,
+      "got": {
+        "path": "README.md",
+        "target": "old",
+        "replacement": "new"
+      },
+      "prompt_sha256": "83b2e77fa78327cb9ea577f276aed50381665cc5e8cb0090c1054c79746c9afc"
+    }
+  ],
+  "raw_path": "evals/formats-depth-deep-qwen4-e1-smooth12.raw.jsonl",
+  "elapsed_s": 593.4
+}

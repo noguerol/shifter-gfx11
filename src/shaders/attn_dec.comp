@@ -1,0 +1,215 @@
+#version 460
+// Decode attention, GQA-shared: workgroup (KV head, CHUNK-position chunk)
+// handles all G = nh/nkv query heads of that KV head, so each K row and V
+// element is read once.
+// RDNA3 optimizations:
+// - Coalesced 32-lane-per-key K reads: each lane holds 8 Q dims in FP32
+//   registers (zero LDS reads for Q) and loads one contiguous 16-byte H8
+//   (f16vec4 pair) per key row (512-byte coalesced burst across the wave32,
+//   4 key rows prefetched per step).
+// - Native V_FMA_MIX_F32 for both Q.K (FP32 Q * FP16 K) and P*V (FP32 P *
+//   FP16 V), zero unpackHalf2x16 conversions, full FP32 Q precision.
+// - exp2() with log2(e) folded into scale (direct hardware V_EXP_F32).
+#include "common.glsl"
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 256) in;
+layout(push_constant, scalar) uniform P {
+  uint64_t q, kcache, vcache, part;
+  uint nh, nkv, n, capacity, chunks;
+} p;
+
+struct H8 { f16vec4 a, b; };
+layout(constant_id = 0) const uint KVQ8 = 0; // 0 = FP16, 1 = Q8 (272 B), 2 = Q4 (144 B)
+const uint KVROW = KVQ8 == 2u ? KVQ4_ROW : (KVQ8 == 1u ? KVQ8_ROW : 512u);
+H8 h8_of(uvec4 r) {
+  return H8(f16vec4(unpackFloat2x16(r.x), unpackFloat2x16(r.y)), f16vec4(unpackFloat2x16(r.z), unpackFloat2x16(r.w)));
+}
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer F16V8 { H8 v[]; };
+
+const uint G = 8;
+const uint CHUNK = 128;
+const float LOG2E = 1.4426950408889634;
+const float LN2   = 0.6931471805599453;
+
+shared float pr[G][CHUNK];
+shared float red[G][8];
+shared float os[G][256];
+
+void main() {
+  uint kvh = gl_WorkGroupID.x, chunk = gl_WorkGroupID.y, t = gl_LocalInvocationID.x;
+  uint sg = gl_SubgroupID, lane = gl_SubgroupInvocationID;
+
+  // Stage FP32 Q once per WG into os[h][d*32 + lane] (bank-conflict-free, frees 56 VGPRs -> 16 waves/SIMD).
+  if (sg == 0u) {
+    [[unroll]] for (uint h = 0; h < G; ++h) {
+      F4 Q4 = F4(p.q + uint64_t((kvh * G + h) * 256u + lane * 8u) * 4u);
+      vec4 a = Q4.v[0], b = Q4.v[1];
+      os[h][0u * 32u + lane] = a.x; os[h][1u * 32u + lane] = a.y;
+      os[h][2u * 32u + lane] = a.z; os[h][3u * 32u + lane] = a.w;
+      os[h][4u * 32u + lane] = b.x; os[h][5u * 32u + lane] = b.y;
+      os[h][6u * 32u + lane] = b.z; os[h][7u * 32u + lane] = b.w;
+    }
+  }
+  barrier();
+
+  uint64_t kB = p.kcache + uint64_t(kvh) * p.capacity * KVROW;
+  F16V8 K = F16V8(kB);
+  float mySc[G];
+  [[unroll]] for (uint h = 0; h < G; ++h) mySc[h] = -1e30;
+  uint pos0 = chunk * CHUNK + sg * 16u;
+  const float scale2 = (1.0 / 16.0) * LOG2E;
+
+  for (uint p0 = 0; p0 < 16u; p0 += 4u) {
+    H8 k[4];
+    [[unroll]] for (uint u = 0; u < 4u; ++u) {
+      uint pos = pos0 + p0 + u;
+      if (pos < p.n) k[u] = KVQ8 == 2u ? h8_of(kvq4_ld8(kB + uint64_t(pos) * KVQ4_ROW, lane)) : (KVQ8 == 1u ? h8_of(kvq8_ld8(kB + uint64_t(pos) * KVQ8_ROW, lane)) : K.v[pos * 32u + lane]);
+    }
+    for (uint h = 0u; h < G; ++h) {
+      float q0 = os[h][0u * 32u + lane], q1 = os[h][1u * 32u + lane];
+      float q2 = os[h][2u * 32u + lane], q3 = os[h][3u * 32u + lane];
+      float q4 = os[h][4u * 32u + lane], q5 = os[h][5u * 32u + lane];
+      float q6 = os[h][6u * 32u + lane], q7 = os[h][7u * 32u + lane];
+      [[unroll]] for (uint u = 0; u < 4u; ++u) {
+        uint pos = pos0 + p0 + u;
+        if (pos < p.n) {
+          f16vec4 ka = k[u].a, kb = k[u].b;
+          float s = fma(q0, float(ka.x), 0.0);
+          s = fma(q1, float(ka.y), s);
+          s = fma(q2, float(ka.z), s);
+          s = fma(q3, float(ka.w), s);
+          s = fma(q4, float(kb.x), s);
+          s = fma(q5, float(kb.y), s);
+          s = fma(q6, float(kb.z), s);
+          s = fma(q7, float(kb.w), s);
+          s = subgroupAdd(s) * scale2;
+          if (lane == p0 + u) mySc[h] = s;
+        }
+      }
+    }
+  }
+
+  float m[G];
+  [[unroll]] for (uint h = 0; h < G; ++h) {
+    float v = subgroupMax(mySc[h]);
+    if (subgroupElect()) red[h][sg] = v;
+  }
+  barrier();
+  [[unroll]] for (uint h = 0; h < G; ++h) {
+    float mh = red[h][0];
+    [[unroll]] for (uint i = 1; i < 8; ++i) mh = max(mh, red[h][i]);
+    m[h] = mh;
+  }
+  barrier();
+  uint j = sg * 16u + lane;
+  uint pos = chunk * CHUNK + j;
+  [[unroll]] for (uint h = 0; h < G; ++h) {
+    float e = (lane < 16u && pos < p.n) ? exp2(mySc[h] - m[h]) : 0.0;
+    if (lane < 16u) pr[h][j] = e;
+    float s = subgroupAdd(e);
+    if (subgroupElect()) red[h][sg] = s;
+  }
+  barrier();
+
+  uint count = min(CHUNK, p.n - chunk * CHUNK);
+  uint64_t vB = p.vcache + (uint64_t(kvh) * p.capacity + chunk * CHUNK) * KVROW;
+  F16V2 V = F16V2(vB);
+  if (KVQ8 != 0u) {
+    // Q8 rows: each thread owns 4 dims (one 32-bit code word) over a quarter of the chunk's rows, so a
+    // row costs one 4-byte code load + one block-max load per thread; the 4 quarters are summed via os.
+    uint dq = t & 63u, qt = t >> 6;
+    uint j0 = qt * (CHUNK / 4), j1 = min(count, j0 + CHUNK / 4);
+    vec4 o4[G];
+    [[unroll]] for (uint h = 0; h < G; ++h) o4[h] = vec4(0.0);
+    uint j = j0;
+    for (; j + 4 <= j1; j += 4) {
+      vec4 v[4];
+      [[unroll]] for (uint k = 0; k < 4; ++k) {
+        if (KVQ8 == 2u) {
+          v[k] = kvq4_vec4(vB + uint64_t(j + k) * KVQ4_ROW, dq);
+        } else {
+          uint64_t row = vB + uint64_t(j + k) * KVQ8_ROW;
+          v[k] = unpackSnorm4x8(U32(row + dq * 4u).v[0]) * float(F16(row + 256u + (dq >> 3u) * 2u).v[0]);
+        }
+      }
+      [[unroll]] for (uint h = 0; h < G; ++h)
+        [[unroll]] for (uint k = 0; k < 4; ++k) o4[h] = fma(vec4(pr[h][j + k]), v[k], o4[h]);
+    }
+    for (; j < j1; ++j) {
+      vec4 v;
+      if (KVQ8 == 2u) {
+        v = kvq4_vec4(vB + uint64_t(j) * KVQ4_ROW, dq);
+      } else {
+        uint64_t row = vB + uint64_t(j) * KVQ8_ROW;
+        v = unpackSnorm4x8(U32(row + dq * 4u).v[0]) * float(F16(row + 256u + (dq >> 3u) * 2u).v[0]);
+      }
+      [[unroll]] for (uint h = 0; h < G; ++h) o4[h] = fma(vec4(pr[h][j]), v, o4[h]);
+    }
+    [[unroll]] for (uint r = 1u; r < 4u; ++r) {
+      if (qt == r)
+        [[unroll]] for (uint h = 0; h < G; ++h)
+          [[unroll]] for (uint c = 0; c < 4u; ++c) os[h][4u * dq + c] = o4[h][c];
+      barrier();
+      if (qt == 0u)
+        [[unroll]] for (uint h = 0; h < G; ++h)
+          [[unroll]] for (uint c = 0; c < 4u; ++c) o4[h][c] += os[h][4u * dq + c];
+      barrier();
+    }
+    if (qt == 0u)
+      [[unroll]] for (uint h = 0; h < G; ++h) {
+        F32 part = F32(p.part + (uint64_t(kvh * G + h) * p.chunks + chunk) * 258 * 4);
+        if (t == 0) {
+          float l = 0.0;
+          [[unroll]] for (uint k = 0; k < 8; ++k) l += red[h][k];
+          part.v[0] = m[h] * LN2;
+          part.v[1] = l;
+        }
+        [[unroll]] for (uint c = 0; c < 4u; ++c) part.v[2u + 4u * dq + c] = o4[h][c];
+      }
+    return;
+  }
+  uint dp = t & 127u, hf = t >> 7;
+  uint i0 = hf * (CHUNK / 2), i1 = min(count, i0 + CHUNK / 2);
+  vec2 o[G];
+  [[unroll]] for (uint h = 0; h < G; ++h) o[h] = vec2(0.0);
+  uint i = i0;
+  for (; i + 8 <= i1; i += 8) {
+    f16vec2 v[8];
+    [[unroll]] for (uint k = 0; k < 8; ++k) v[k] = V.v[(i + k) * 128 + dp];
+    [[unroll]] for (uint h = 0; h < G; ++h) {
+      vec2 oh = o[h];
+      [[unroll]] for (uint k = 0; k < 8; ++k) {
+        float w = pr[h][i + k];
+        oh.x = fma(w, float(v[k].x), oh.x);
+        oh.y = fma(w, float(v[k].y), oh.y);
+      }
+      o[h] = oh;
+    }
+  }
+  for (; i < i1; ++i) {
+    f16vec2 v = V.v[i * 128 + dp];
+    [[unroll]] for (uint h = 0; h < G; ++h) {
+      float w = pr[h][i];
+      o[h].x = fma(w, float(v.x), o[h].x);
+      o[h].y = fma(w, float(v.y), o[h].y);
+    }
+  }
+  if (hf == 1)
+    [[unroll]] for (uint h = 0; h < G; ++h) {
+      os[h][2 * dp] = o[h].x;
+      os[h][2 * dp + 1] = o[h].y;
+    }
+  barrier();
+  if (hf == 0)
+    [[unroll]] for (uint h = 0; h < G; ++h) {
+      F32 part = F32(p.part + (uint64_t(kvh * G + h) * p.chunks + chunk) * 258 * 4);
+      if (t == 0) {
+        float l = 0.0;
+        [[unroll]] for (uint k = 0; k < 8; ++k) l += red[h][k];
+        part.v[0] = m[h] * LN2;
+        part.v[1] = l;
+      }
+      part.v[2 + 2 * dp] = o[h].x + os[h][2 * dp];
+      part.v[3 + 2 * dp] = o[h].y + os[h][2 * dp + 1];
+    }
+}

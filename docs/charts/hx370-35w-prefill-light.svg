@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="510" viewBox="0 0 960 510" role="img">
+<title>Cold prefill throughput on HX 370 (35 W)</title>
+<desc>Line chart comparing cold prefill throughput at roughly 4K, 16K and 32K prompt tokens for shifter-gfx11, stock shifter-780m and vanilla llama.cpp at 35 W.</desc>
+<rect x="0.5" y="0.5" width="959.0" height="509.0" fill="#ffffff" stroke="#d0d7de" stroke-width="1" rx="12.0"/>
+<text x="26.0" y="34.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#1f2328" text-anchor="start">Cold prefill throughput on HX 370 (35 W)</text>
+<text x="26.0" y="55.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">Tokens/s (higher is better) · Qwen4-35B-A3B · cold prompt, 32 generated tokens · llama.cpp with cache_prompt=false</text>
+<rect x="26.0" y="72.0" width="11.0" height="11.0" fill="#0969da" rx="2.5"/>
+<text x="42.0" y="81.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#59636e" text-anchor="start">shifter-gfx11 (this fork)</text>
+<rect x="226.5" y="72.0" width="11.0" height="11.0" fill="#bf8700" rx="2.5"/>
+<text x="242.5" y="81.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#59636e" text-anchor="start">shifter-780m (stock)</text>
+<rect x="394.5" y="72.0" width="11.0" height="11.0" fill="#6e7781" rx="2.5"/>
+<text x="410.5" y="81.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#59636e" text-anchor="start">llama.cpp b13327 (vanilla)</text>
+<line x1="74.0" y1="365.0" x2="924.0" y2="365.0" stroke="#d8dee4" stroke-width="1.4"/>
+<text x="64.0" y="369.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#59636e" text-anchor="end">0</text>
+<line x1="74.0" y1="321.5" x2="924.0" y2="321.5" stroke="#d8dee4" stroke-width="1"/>
+<text x="64.0" y="325.5" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#59636e" text-anchor="end">200</text>
+<line x1="74.0" y1="278.0" x2="924.0" y2="278.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="64.0" y="282.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#59636e" text-anchor="end">400</text>
+<line x1="74.0" y1="234.5" x2="924.0" y2="234.5" stroke="#d8dee4" stroke-width="1"/>
+<text x="64.0" y="238.5" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#59636e" text-anchor="end">600</text>
+<line x1="74.0" y1="191.0" x2="924.0" y2="191.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="64.0" y="195.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#59636e" text-anchor="end">800</text>
+<line x1="74.0" y1="147.5" x2="924.0" y2="147.5" stroke="#d8dee4" stroke-width="1"/>
+<text x="64.0" y="151.5" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#59636e" text-anchor="end">1,000</text>
+<line x1="74.0" y1="104.0" x2="924.0" y2="104.0" stroke="#d8dee4" stroke-width="1"/>
+<text x="64.0" y="108.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#59636e" text-anchor="end">1,200</text>
+<polyline points="171.8,156.2 462.0,134.5 848.8,134.7" fill="none" stroke="#0969da" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="171.8" cy="156.2" r="4.6" fill="#ffffff" stroke="#0969da" stroke-width="2.6"/>
+<text x="171.8" y="146.2" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#1f2328" text-anchor="middle">960</text>
+<circle cx="462.0" cy="134.5" r="4.6" fill="#ffffff" stroke="#0969da" stroke-width="2.6"/>
+<text x="462.0" y="124.5" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#1f2328" text-anchor="middle">1,060</text>
+<circle cx="848.8" cy="134.7" r="4.6" fill="#ffffff" stroke="#0969da" stroke-width="2.6"/>
+<text x="848.8" y="124.7" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#1f2328" text-anchor="middle">1,059</text>
+<polyline points="171.6,178.2 461.7,145.5 848.5,153.8" fill="none" stroke="#bf8700" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="171.6" cy="178.2" r="4.6" fill="#ffffff" stroke="#bf8700" stroke-width="2.6"/>
+<text x="171.6" y="196.2" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#1f2328" text-anchor="middle">859</text>
+<circle cx="461.7" cy="145.5" r="4.6" fill="#ffffff" stroke="#bf8700" stroke-width="2.6"/>
+<text x="461.7" y="163.5" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#1f2328" text-anchor="middle">1,009</text>
+<circle cx="848.5" cy="153.8" r="4.6" fill="#ffffff" stroke="#bf8700" stroke-width="2.6"/>
+<text x="848.5" y="171.8" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#1f2328" text-anchor="middle">971</text>
+<polyline points="171.6,274.3 461.7,274.3 848.5,277.6" fill="none" stroke="#6e7781" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="171.6" cy="274.3" r="4.6" fill="#ffffff" stroke="#6e7781" stroke-width="2.6"/>
+<text x="171.6" y="264.3" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#1f2328" text-anchor="middle">417</text>
+<circle cx="461.7" cy="274.3" r="4.6" fill="#ffffff" stroke="#6e7781" stroke-width="2.6"/>
+<text x="461.7" y="264.3" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#1f2328" text-anchor="middle">417</text>
+<circle cx="848.5" cy="277.6" r="4.6" fill="#ffffff" stroke="#6e7781" stroke-width="2.6"/>
+<text x="848.5" y="267.6" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#1f2328" text-anchor="middle">402</text>
+<text x="171.8" y="389.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#1f2328" text-anchor="middle">4K</text>
+<text x="171.8" y="404.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="400" fill="#59636e" text-anchor="middle">4,144 tok</text>
+<text x="462.0" y="389.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#1f2328" text-anchor="middle">16K</text>
+<text x="462.0" y="404.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="400" fill="#59636e" text-anchor="middle">16,432 tok</text>
+<text x="848.8" y="389.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#1f2328" text-anchor="middle">32K</text>
+<text x="848.8" y="404.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="400" fill="#59636e" text-anchor="middle">32,816 tok</text>
+<rect x="26.0" y="432.0" width="908.0" height="34.0" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" rx="8.0"/>
+<text x="480.0" y="453.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1f2328" text-anchor="middle">shifter-gfx11: 2.3×–2.6× llama.cpp · 1.05×–1.12× stock shifter-780m</text>
+<text x="26.0" y="486.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#59636e" text-anchor="start">Cold prefill via hx/ctx_http.py on the same corpus; no prefix reuse. llama.cpp needed cache_prompt=false to avoid its automatic prefix cache.</text>
+<text x="26.0" y="503.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#59636e" text-anchor="start">Cold prefill (2 cold passes): 4K 938–982 tok/s (4.2–4.4 s), 16K 1,056–1,063 (15.5 s), 32K 1,059 (31.0 s); the 32K TTFT is 31.0 s vs 33.8 s (shifter-780m) vs 81.6 s (llama.cpp).</text>
+</svg>

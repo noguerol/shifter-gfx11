@@ -1,0 +1,106 @@
+// Shared declarations. Every buffer is a 64-bit device address in push constants.
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_scalar_block_layout : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_integer_dot_product : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_ballot : require
+
+layout(buffer_reference, scalar, buffer_reference_align = 4) buffer F32 { float v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) buffer U32 { uint v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) buffer I32 { int v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 2) buffer U16 { uint16_t v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 2) buffer F16 { float16_t v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 1) buffer U8 { uint8_t v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 1) buffer I8 { int8_t v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer V4 { uvec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 8) buffer V2 { uvec2 v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) buffer V4U { uvec4 v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) buffer V2U { uvec2 v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) buffer F4 { vec4 v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) buffer F16V2 { f16vec2 v[]; };
+
+float bf16(uint16_t x) { return uintBitsToFloat(uint(x) << 16); }
+float bf16_at(uint64_t base, uint index) { return bf16(U16(base).v[index]); }
+
+// Compute 1D or interleaved 3D MRoPE position coordinate for frequency pair i (sections [11, 11, 10]).
+uint rope_pos_coord(uint i, uint kvPos, uint64_t ropePosBuf, int ropeOffset, uint ropeBufBase) {
+  if (ropePosBuf == uint64_t(0)) return uint(int(kvPos) + ropeOffset);
+  uvec4 rp = V4U(ropePosBuf).v[kvPos - ropeBufBase];
+  uint mod3 = i % 3u;
+  if (mod3 == 1u && i < 33u) return rp.y;
+  if (mod3 == 2u && i < 30u) return rp.z;
+  return rp.x;
+}
+
+// Quantized activation record ("A8"): FP32 scale, outlier list, INT8 codes.
+//   word 0: scale   word 1: outlier count   words 2..33: columns   34..65: values
+//   words 66..97: the outliers' ranks in the segment's union (INT8 prefill)
+//   bytes 512..512+K: codes
+const uint A8_CODES = 512u;
+const uint A8_MAX_OUT = 32u;
+
+float silu(float x) { return x / (1.0 + exp(-x)); }
+float sigmoid(float x) { return 1.0 / (1.0 + exp(-x)); }
+float softplus(float x) { return x > 20.0 ? x : log(1.0 + exp(x)); }
+
+// ---- Q8 KV cache rows (Qwen4, ENGINE_KV_Q8=1) ---------------------------------------------------
+// One row = 256 int8 codes + 8 fp16 block maxima (one per 32 dims) = 272 B (FP16 rows are 512 B).
+// value[d] = code[d] / 127 * amax[d / 32]  (32-wide blocks, like llama.cpp q8_0).
+const uint KVQ8_ROW = 272u;
+// Halfs [i8 * 8, i8 * 8 + 8) of a row, packed like an FP16 uvec4 load.
+uvec4 kvq8_ld8(uint64_t row, uint i8) {
+  uvec2 w = V2U(row + uint64_t(i8) * 8u).v[0];
+  float d = float(F16(row + 256u + uint64_t(i8 >> 2u) * 2u).v[0]);
+  vec4 a = unpackSnorm4x8(w.x) * d, b = unpackSnorm4x8(w.y) * d;
+  return uvec4(packHalf2x16(a.xy), packHalf2x16(a.zw), packHalf2x16(b.xy), packHalf2x16(b.zw));
+}
+// Halfs [i4 * 4, i4 * 4 + 4) of a row, packed like an FP16 uvec2 load.
+uvec2 kvq8_ld4(uint64_t row, uint i4) {
+  uint w = U32(row + uint64_t(i4) * 4u).v[0];
+  float d = float(F16(row + 256u + uint64_t(i4 >> 3u) * 2u).v[0]);
+  vec4 a = unpackSnorm4x8(w) * d;
+  return uvec2(packHalf2x16(a.xy), packHalf2x16(a.zw));
+}
+// Halfs [i2 * 2, i2 * 2 + 2) of a row.
+f16vec2 kvq8_ld2(uint64_t row, uint i2) {
+  uint w = uint(U16(row + uint64_t(i2) * 2u).v[0]);
+  float d = float(F16(row + 256u + uint64_t(i2 >> 4u) * 2u).v[0]);
+  return f16vec2(unpackSnorm4x8(w).xy * d);
+}
+
+// ---- Q4 KV cache rows (Qwen4, ENGINE_KV_Q4=1, KVQ8 == 2) ----------------------------------------
+// One row = 128 B packed 4-bit offset-binary nibbles (q in 0..15, val = q-8) + 8 fp16 block maxima
+// (one per 32 dims) = 144 B (vs 272 B Q8 and 512 B FP16 -> -72% vs FP16, -47% vs Q8).
+// value[d] = (nibble[d] - 8) / 7.0 * amax[d / 32].
+const uint KVQ4_ROW = 144u;
+vec4 kvq4_unpack4(uint b01, float s) {
+  return vec4(float(int(b01 & 0xFu) - 8),
+              float(int((b01 >> 4u) & 0xFu) - 8),
+              float(int((b01 >> 8u) & 0xFu) - 8),
+              float(int((b01 >> 12u) & 0xFu) - 8)) * s;
+}
+uvec4 kvq4_ld8(uint64_t row, uint i8) {
+  uint w = U32(row + uint64_t(i8) * 4u).v[0];
+  float d = float(F16(row + 128u + uint64_t(i8 >> 2u) * 2u).v[0]) * (1.0 / 7.0);
+  vec4 a = kvq4_unpack4(w & 0xFFFFu, d);
+  vec4 b = kvq4_unpack4(w >> 16u, d);
+  return uvec4(packHalf2x16(a.xy), packHalf2x16(a.zw), packHalf2x16(b.xy), packHalf2x16(b.zw));
+}
+vec4 kvq4_vec4(uint64_t row, uint i4) {
+  uint b01 = uint(U16(row + uint64_t(i4) * 2u).v[0]);
+  float d = float(F16(row + 128u + uint64_t(i4 >> 3u) * 2u).v[0]) * (1.0 / 7.0);
+  return kvq4_unpack4(b01, d);
+}
+uvec2 kvq4_ld4(uint64_t row, uint i4) {
+  vec4 a = kvq4_vec4(row, i4);
+  return uvec2(packHalf2x16(a.xy), packHalf2x16(a.zw));
+}
+f16vec2 kvq4_ld2(uint64_t row, uint i2) {
+  uint b0 = uint(U8(row + uint64_t(i2)).v[0]);
+  float d = float(F16(row + 128u + uint64_t(i2 >> 4u) * 2u).v[0]) * (1.0 / 7.0);
+  return f16vec2(float(int(b0 & 0xFu) - 8) * d, float(int(b0 >> 4u) - 8) * d);
+}

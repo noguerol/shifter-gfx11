@@ -1,0 +1,95 @@
+{
+  "label": "qwen4-e1-smooth12",
+  "task": "context_memory",
+  "date": "2026-12-23",
+  "hardware": "AMD Ryzen AI 9 HX 370 / Radeon 890M (gfx1150), 32 GB LPDDR5X, Bazzite RADV, 35 W",
+  "engine": {
+    "kv_qsa_snapshot_bytes_per_token": 9856,
+    "snapshot_state_bytes": 66158592
+  },
+  "memory_policy": {
+    "HX_MEM_RESERVE_MIB": 512,
+    "HX_MEM_BUDGET_MIB": 0,
+    "HX_LONG_KEEP_CHECKPOINTS": false,
+    "HX_LONG_MEMORY_GUARD": true
+  },
+  "fresh_load": {
+    "allocated_bytes": 17064591360,
+    "allocated_gib": 15.89,
+    "allocated_device_bytes": 16938840064,
+    "allocated_host_bytes": 125751296,
+    "device_local_budget_bytes": 22189019136,
+    "device_local_heap_gib": 20.67,
+    "device_local_usage_bytes": 16951181312,
+    "device_local_free_bytes": 5237837824,
+    "host_budget_bytes": 10920968192,
+    "host_usage_bytes": 126283776,
+    "host_free_bytes": 10794684416,
+    "snapshots": {
+      "pinned_slots": 2,
+      "parked_sessions": 0,
+      "snapshot_bytes": 140760576,
+      "snapshot_mib": 134.2
+    },
+    "mem_available_mib": 11231.0
+  },
+  "260k": {
+    "prompt_tokens": 260023,
+    "needles": "7/7",
+    "multihop": true,
+    "malformed": 0,
+    "truncated": 0,
+    "ttft_s": 294.898,
+    "prefill_tok_s": 882,
+    "decode_tok_s": 60.55,
+    "after": {
+      "allocated_bytes": 19570076160,
+      "allocated_gib": 18.23,
+      "allocated_device_bytes": 19444324864,
+      "allocated_host_bytes": 125751296,
+      "device_local_usage_bytes": 19456651264,
+      "device_local_free_bytes": 2732367872,
+      "device_local_free_gib": 2.55,
+      "host_free_bytes": 10786316288,
+      "kv_qsa_committed_bytes": 2580086784,
+      "kv_qsa_committed_mib": 2460.6,
+      "snapshot_bytes": 66158592,
+      "snapshot_mib": 63.1,
+      "pinned_slots": 0,
+      "parked_sessions": 0,
+      "mem_available_mib": 9002.3
+    },
+    "source": "evals/long-context-matrix-qwen4-e1-smooth12-256k.json"
+  },
+  "24gb_cap_test": {
+    "budget_mib": 17920,
+    "host": "same 32 GB machine with HX_MEM_BUDGET_MIB=17920 (~17.5 GiB cap)",
+    "prompt_260k": {
+      "result": "rejected_http_503",
+      "latency_s": 1.28,
+      "worker_restarted": false,
+      "service_active": true
+    },
+    "prompt_130k": {
+      "prompt_tokens": 130022,
+      "needles": "7/7",
+      "multihop": true,
+      "ttft_s": 133.363,
+      "prefill_tok_s": 975,
+      "decode_tok_s": 66.06,
+      "peak_allocated_gib": 17.03,
+      "result": "pass"
+    },
+    "note": "Simulated 24 GB profile on 32 GB; real 24 GB hardware validation pending"
+  },
+  "long_after_parked_sessions": {
+    "description": "Two ~5K-token conversations parked in session slots, then a 40K prompt",
+    "session_parked_logged": true,
+    "long_release_logged": true,
+    "prompt_tokens": 40021,
+    "needles": "5/5",
+    "result": "pass",
+    "final_parked_sessions": 0,
+    "final_snapshot_mib": 63.1
+  }
+}

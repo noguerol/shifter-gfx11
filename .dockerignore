@@ -1,0 +1,9 @@
+.git
+.venv
+build
+models
+results
+trials
+.hf-venv
+**/__pycache__
+**/*.pyc

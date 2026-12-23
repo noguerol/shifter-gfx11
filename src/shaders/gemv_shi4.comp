@@ -1,0 +1,97 @@
+#version 460
+// SHI4-G8 (planar) projection against A8 activation records, decode path.
+// Codes [N][K/2] (element k at bits 4*(k%2)), corrections [N][K/16] (group g
+// at bits 4*(g%2)). Operand P = clamp(16q + r, -128, 127), built exactly as
+// INT8 bytes with SWAR (16q + r < -128 only for q = -8, r < 0), then dotted.
+// LANES lanes per row (32, or 16 when K = 512); gl_WorkGroupID.y is the batch
+// slot: expert = sel ? sel[y] : y.
+#include "common.glsl"
+#extension GL_KHR_shader_subgroup_clustered : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 128) in;
+layout(constant_id = 0) const uint LANES = 32;
+
+layout(push_constant, scalar) uniform P {
+  uint64_t w, corr, a8, scaleOut, out_, sel;
+  uint K, rowsPerExpert, a8Stride, outStride;
+} p;
+
+// Two code bytes -> four unsigned nibbles in element order, one per byte.
+uint spread(uint two) {
+  uint x = (two & 0xFFu) | ((two & 0xFF00u) << 8);
+  return (x | (x << 4)) & 0x0F0F0F0Fu;
+}
+uint splat_byte(uint b) {
+  uint x = b & 0xFFu;
+  x |= x << 8;
+  return x | (x << 16);
+}
+uint shi4_quad(uint u, uint addHi, uint rnSplat, uint neg08) {
+  uint sum = (((u + addHi) & 0x0F0F0F0Fu) << 4) | rnSplat;
+  uint f8 = (u & ~((u + 0x07070707u) >> 1)) & neg08;
+  uint m = (f8 << 5) - (f8 >> 3);
+  return (sum & ~m) | (f8 << 4);
+}
+
+int weight_at(uint64_t row, uint c) {
+  uint q = (uint(U8(p.w + row * (p.K / 2)).v[c / 2]) >> (4 * (c % 2))) & 15u;
+  uint r = (uint(U8(p.corr + row * (p.K / 16)).v[c / 16]) >> (4 * ((c / 8) % 2))) & 15u;
+  int qi = int(q) - (q >= 8u ? 16 : 0), ri = int(r) - (r >= 8u ? 16 : 0);
+  return clamp(16 * qi + ri, -128, 127);
+}
+
+void main() {
+  uint lane = gl_SubgroupInvocationID;
+  uint sub = lane / LANES, l = lane % LANES;
+  uint r = (gl_WorkGroupID.x * 4 + gl_SubgroupID) * (32 / LANES) + sub;
+  if (r >= p.rowsPerExpert) return;
+  uint slot = gl_WorkGroupID.y;
+  uint expert = p.sel != 0 ? U32(p.sel).v[slot] : slot;
+  uint64_t g = uint64_t(expert) * p.rowsPerExpert + r;
+  uint blocks = p.K / 32;
+  V4 C = V4(p.w + g * (p.K / 2));
+  U16 R = U16(p.corr + g * (p.K / 16));
+  uint64_t a8 = p.a8 + uint64_t(slot) * p.a8Stride;
+  V4 X4 = V4(a8 + A8_CODES);
+
+  int acc = 0;
+  for (uint b = l; b < blocks; b += LANES) {
+    uvec4 cw = C.v[b];
+    uint rr = uint(R.v[b]);
+    uvec4 x0 = X4.v[b * 2u + 0u];
+    uvec4 x1 = X4.v[b * 2u + 1u];
+    [[unroll]] for (uint gi = 0; gi < 4; ++gi) {
+      uint word = cw[gi];
+      uint rn = (rr >> (4 * gi)) & 15u;
+      uint negMask = 0u - (rn >> 3u);
+      uint addHi = 0x0F0F0F0Fu & negMask;
+      uint neg08 = 0x08080808u & negMask;
+      uint rnSplat = splat_byte(rn);
+      uint xa = (gi == 0u) ? x0.x : (gi == 1u) ? x0.z : (gi == 2u) ? x1.x : x1.z;
+      uint xb = (gi == 0u) ? x0.y : (gi == 1u) ? x0.w : (gi == 2u) ? x1.y : x1.w;
+      acc += dotPacked4x8EXT(int(shi4_quad(spread(word), addHi, rnSplat, neg08)), int(xa)) +
+             dotPacked4x8EXT(int(shi4_quad(spread(word >> 16), addHi, rnSplat, neg08)), int(xb));
+    }
+  }
+  acc = (LANES == 4u) ? subgroupClusteredAdd(acc, 4u)
+      : (LANES == 8u) ? subgroupClusteredAdd(acc, 8u)
+      : (LANES == 16u) ? subgroupClusteredAdd(acc, 16u)
+      : subgroupAdd(acc);
+
+  uint n = U32(a8).v[1];
+  float sparse = 0;
+  if (n != 0) {
+    for (uint j = l; j < n; j += LANES)
+      sparse += float(weight_at(g, U32(a8).v[2 + j])) * F32(a8).v[34 + j];
+    sparse = (LANES == 4u) ? subgroupClusteredAdd(sparse, 4u)
+           : (LANES == 8u) ? subgroupClusteredAdd(sparse, 8u)
+           : (LANES == 16u) ? subgroupClusteredAdd(sparse, 16u)
+           : subgroupAdd(sparse);
+  }
+
+  if (l == 0) {
+    float sc = F32(a8).v[0];
+    F32(p.out_ + uint64_t(slot) * p.outStride * 4).v[r] =
+        (float(acc) * sc + sparse) * bf16_at(p.scaleOut, uint(g));
+  }
+}

@@ -1,0 +1,149 @@
+#version 460
+// Vision transformer INT8-weight cooperative-matrix GEMM (128x128, KS=32, 256 threads):
+//   Y[t, r] = wScale[r] * sum_k int8(W[r, k]) * X[t, k] + (bias ? bias[r] : 0) + (residual ? residual[t, r] : 0)
+// Cuts ViT weight memory & DRAM bandwidth in HALF (861 MiB -> ~435 MiB)!
+// Exact INT8->FP16 unpack into LDS Wp; wScale[r] applied ONCE in the epilogue.
+// Activations remain full FP32->FP16 (near-lossless OCR/chart accuracy).
+#include "common.glsl"
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 256) in;
+
+layout(push_constant, scalar) uniform P {
+  uint64_t w, wScale, x, y, bias, residual;
+  uint K, rows, T;
+} p;
+
+const uint TN = 128, TM = 128, KS = 32, KP2 = 9; // 9 uvec2 = 36 halfs = 72 B LDS stride (0-way conflict)
+shared uvec2 Wp[TN * KP2];
+shared uvec2 Ap[TM * KP2];
+
+// Unpack 4 signed int8 bytes in u into 2 packed FP16 values (uvec2 = 4 halfs).
+uvec2 unpack_i8x4_f16(uint u) {
+  int i0 = bitfieldExtract(int(u), 0, 8);
+  int i1 = bitfieldExtract(int(u), 8, 8);
+  int i2 = bitfieldExtract(int(u), 16, 8);
+  int i3 = bitfieldExtract(int(u), 24, 8);
+  return uvec2(packHalf2x16(vec2(float(i0), float(i1))),
+               packHalf2x16(vec2(float(i2), float(i3))));
+}
+
+void main() {
+  uint tid = gl_LocalInvocationID.x, sg = gl_SubgroupID, lane = gl_SubgroupInvocationID;
+  uint gx = gl_WorkGroupID.x, gy = gl_WorkGroupID.y;
+  {
+    const uint SW = 4u;
+    uint nx = gl_NumWorkGroups.x, ny = gl_NumWorkGroups.y;
+    uint lin = gy * nx + gx;
+    uint gsz = SW * ny;
+    uint gid = lin / gsz;
+    uint x0 = gid * SW;
+    uint w = min(SW, nx - x0);
+    uint rem = lin - gid * gsz;
+    gx = x0 + (rem % w);
+    gy = rem / w;
+  }
+  uint n0 = gx * TN;
+  uint t0 = gy * TM;
+  if (n0 >= p.rows || t0 >= p.T) return;
+  uint nt = min(TM, p.T - t0);
+
+  uint r = tid >> 1, h = tid & 1u;
+  uint wRow = min(n0 + r, p.rows - 1u);
+  bool wOk = (n0 + r) < p.rows;
+  uint aTok = t0 + min(r, nt - 1u);
+  bool aOk = r < nt;
+
+  // Each lane loads 16 int8 weights (1 uvec4 = 16 B) per KS=32 tile!
+  V4 W4 = V4(p.w + uint64_t(wRow) * p.K);
+  F4 X4 = F4(p.x + uint64_t(aTok) * p.K * 4u);
+
+  uint sgN = sg & 3u, sgM = sg >> 2;
+  coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> acc[2][4];
+  [[unroll]] for (uint j = 0u; j < 2u; ++j)
+    [[unroll]] for (uint i = 0u; i < 4u; ++i)
+      acc[j][i] = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+
+  uvec4 nw = W4.v[h];
+  vec4 nx0 = X4.v[h * 4u + 0u], nx1 = X4.v[h * 4u + 1u], nx2 = X4.v[h * 4u + 2u], nx3 = X4.v[h * 4u + 3u];
+
+  for (uint k0 = 0u; k0 < p.K; k0 += KS) {
+    if (k0 > 0u) barrier();
+    if (wOk) {
+      Wp[r * KP2 + h * 4u + 0u] = unpack_i8x4_f16(nw.x);
+      Wp[r * KP2 + h * 4u + 1u] = unpack_i8x4_f16(nw.y);
+      Wp[r * KP2 + h * 4u + 2u] = unpack_i8x4_f16(nw.z);
+      Wp[r * KP2 + h * 4u + 3u] = unpack_i8x4_f16(nw.w);
+    } else {
+      Wp[r * KP2 + h * 4u + 0u] = uvec2(0u);
+      Wp[r * KP2 + h * 4u + 1u] = uvec2(0u);
+      Wp[r * KP2 + h * 4u + 2u] = uvec2(0u);
+      Wp[r * KP2 + h * 4u + 3u] = uvec2(0u);
+    }
+    Ap[r * KP2 + h * 4u + 0u] = aOk ? uvec2(packHalf2x16(nx0.xy), packHalf2x16(nx0.zw)) : uvec2(0u);
+    Ap[r * KP2 + h * 4u + 1u] = aOk ? uvec2(packHalf2x16(nx1.xy), packHalf2x16(nx1.zw)) : uvec2(0u);
+    Ap[r * KP2 + h * 4u + 2u] = aOk ? uvec2(packHalf2x16(nx2.xy), packHalf2x16(nx2.zw)) : uvec2(0u);
+    Ap[r * KP2 + h * 4u + 3u] = aOk ? uvec2(packHalf2x16(nx3.xy), packHalf2x16(nx3.zw)) : uvec2(0u);
+    barrier();
+
+    uint kn = min(k0 + KS, p.K - KS);
+    nw = W4.v[(kn >> 4) + h];
+    uint kx = (kn >> 2) + h * 4u;
+    nx0 = X4.v[kx + 0u]; nx1 = X4.v[kx + 1u]; nx2 = X4.v[kx + 2u]; nx3 = X4.v[kx + 3u];
+
+    [[unroll]] for (uint kk = 0u; kk < 2u; ++kk) {
+      coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> b0, b1;
+      coopMatLoad(b0, Wp, (sgN * 32u +  0u) * KP2 + kk * 4u, KP2, gl_CooperativeMatrixLayoutColumnMajor);
+      coopMatLoad(b1, Wp, (sgN * 32u + 16u) * KP2 + kk * 4u, KP2, gl_CooperativeMatrixLayoutColumnMajor);
+      [[unroll]] for (uint i = 0u; i < 4u; ++i) {
+        coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> a;
+        coopMatLoad(a, Ap, (sgM * 64u + i * 16u) * KP2 + kk * 4u, KP2, gl_CooperativeMatrixLayoutRowMajor);
+        acc[0][i] = coopMatMulAdd(a, b0, acc[0][i]);
+        acc[1][i] = coopMatMulAdd(a, b1, acc[1][i]);
+      }
+    }
+  }
+  barrier();
+
+  uint col = lane & 15u;
+  uint nA = sgN * 32u + col;
+  uint nB = nA + 16u;
+  bool okA = (n0 + nA) < p.rows;
+  bool okB = (n0 + nB) < p.rows;
+  float sA = okA ? F32(p.wScale).v[n0 + nA] : 0.0;
+  float sB = okB ? F32(p.wScale).v[n0 + nB] : 0.0;
+  float bA = (p.bias != uint64_t(0) && okA) ? F32(p.bias).v[n0 + nA] : 0.0;
+  float bB = (p.bias != uint64_t(0) && okB) ? F32(p.bias).v[n0 + nB] : 0.0;
+  bool hasRes = (p.residual != uint64_t(0));
+
+  for (uint i = 0u; i < 4u; ++i) {
+    uint tBase = sgM * 64u + i * 16u;
+    if (tBase >= nt) break;
+    coopMatStore(acc[0][i], Wp, sg * 128u, 8u, gl_CooperativeMatrixLayoutRowMajor);
+    coopMatStore(acc[1][i], Ap, sg * 128u, 8u, gl_CooperativeMatrixLayoutRowMajor);
+    subgroupMemoryBarrierShared();
+    subgroupBarrier();
+    for (uint e = lane; e < 256u; e += 32u) {
+      uint t = tBase + (e >> 4);
+      if (t < nt) {
+        uvec2 pA = Wp[sg * 128u + (e >> 1)];
+        uvec2 pB = Ap[sg * 128u + (e >> 1)];
+        float vA = uintBitsToFloat((e & 1u) == 0u ? pA.x : pA.y) * sA + bA;
+        float vB = uintBitsToFloat((e & 1u) == 0u ? pB.x : pB.y) * sB + bB;
+        uint64_t rowOff = uint64_t(t0 + t) * p.rows;
+        if (okA) {
+          uint64_t offA = (rowOff + n0 + nA) * 4ul;
+          if (hasRes) vA += F32(p.residual + offA).v[0];
+          F32(p.y + offA).v[0] = vA;
+        }
+        if (okB) {
+          uint64_t offB = (rowOff + n0 + nB) * 4ul;
+          if (hasRes) vB += F32(p.residual + offB).v[0];
+          F32(p.y + offB).v[0] = vB;
+        }
+      }
+    }
+    subgroupBarrier();
+  }
+}

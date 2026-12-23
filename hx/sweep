@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Root-only sweep helper: apply the inference power profile at a given
+# wattage, run one command as user j, always restore the saved limits/governors.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin LC_ALL=C
+[[ $EUID == 0 ]] || exit 1
+w=$1; shift
+[[ $w =~ ^[0-9]+$ && $w -ge 15 && $w -le 54 ]] || exit 2
+grep -qx 1 /sys/class/power_supply/ACAD/online || exit 1
+exec 9>/run/shifter-gfx11-power.lock; flock -n 9 || exit 1
+limits=$(ryzenadj -i | awk -F'|' '$2 ~ /STAPM LIMIT|PPT LIMIT FAST|PPT LIMIT SLOW/ {printf "%d ", $3*1000+0.5}')
+read -r a b c extra <<<"$limits"
+[[ -n $a && -n $b && -n $c && -z $extra ]] || exit 1
+govs=(); epps=()
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+  govs+=("$p=$(cat "$p/scaling_governor")"); epps+=("$p=$(cat "$p/energy_performance_preference")")
+done
+restore() {
+  ryzenadj -a "$a" -b "$b" -c "$c" || echo "RESTORE FAILED" >&2
+  if grep -qx on /run/inference-profile; then
+    for e in "${govs[@]}"; do echo "${e#*=}" > "${e%%=*}/scaling_governor" || true; done
+    for e in "${epps[@]}"; do echo "${e#*=}" > "${e%%=*}/energy_performance_preference" || true; done
+  fi
+}
+trap restore EXIT
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+  echo powersave > "$p/scaling_governor"; echo balance_power > "$p/energy_performance_preference"
+done
+ryzenadj -a "${w}000" -b "${w}000" -c "${w}000" >/dev/null
+REPO_DIR="${REPO_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
+cd "$REPO_DIR"
+runuser -u "${RUN_USER:-${SUDO_USER:-root}}" -- env ENGINE_GPU_PRIORITY=${ENGINE_GPU_PRIORITY:-medium} "$@"
+rc=$?
+grep . /sys/class/drm/card1/device/hwmon/*/temp1_input | sort -n | tail -1 | sed 's/^/max GPU temp: /'
+exit $rc

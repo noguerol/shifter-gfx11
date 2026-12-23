@@ -1,0 +1,82 @@
+#version 460
+// M-A7: Qwen4 FUSED HC up-projection (4-bit FWHT-256 + hash-sign rotated INT4-G64 clip-opt)
+// + sigmoid gate + 4-stream xn collapse — ZERO barriers, ZERO LDS, pure INT8 dp4a!
+// Activation x_rot_i8[256] + float xScale is computed ONCE per layer/token by qwen4_hc_fwht_i8.comp.
+#include "common.glsl"
+#extension GL_KHR_shader_subgroup_clustered : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 128) in;
+layout(constant_id = 0) const uint BT = 1;
+layout(constant_id = 1) const uint XN_FP16 = 1;
+layout(constant_id = 2) const uint A8_REC_STRIDE = 768;
+layout(constant_id = 3) const uint GROUP_SIZE = 64; // 64 = 4 bf16 scales/row (20.35 dB, 4.25 bpw)
+
+layout(push_constant, scalar) uniform P {
+  uint64_t w, a8, scaleOut, xn, out_;
+  uint H, pad_;
+} p;
+
+const float LOG2E = 1.4426950408889634;
+
+// Unpack 4 offset-binary uint4 nibbles [0..15] -> 4 signed int8 bytes [-8..7] with ZERO borrow.
+int unpack_i4_to_i8x4(uint q) {
+  uint u = (q & 0xFu) | ((q & 0xF0u) << 4u) | ((q & 0xF00u) << 8u) | ((q & 0xF000u) << 12u);
+  return int((u + 0x78787878u) ^ 0x80808080u);
+}
+
+void main() {
+  uint lane = gl_SubgroupInvocationID;
+  uint sub = lane >> 4u, l = lane & 15u;
+  uint c = gl_WorkGroupID.x * 8u + gl_SubgroupID * 2u + sub;
+  if (c >= p.H) return;
+
+  // Load pre-rotated INT8 activation quads (16 bytes/lane) + scale ONCE for all 4 streams!
+  uvec4 xQ[BT];
+  float xSc[BT];
+  [[unroll]] for (uint t = 0u; t < BT; ++t) {
+    uint64_t a8 = p.a8 + uint64_t(t) * A8_REC_STRIDE;
+    xSc[t] = F32(a8).v[0];
+    xQ[t] = V4U(a8 + 16u).v[l];
+  }
+
+  float sumAcc[BT];
+  [[unroll]] for (uint t = 0u; t < BT; ++t) sumAcc[t] = 0.0;
+
+  uint nGrp = 256u / GROUP_SIZE;
+  uint grpIdx = (l * 16u) / GROUP_SIZE;
+
+  [[unroll]] for (uint s = 0u; s < 4u; ++s) {
+    uint wRow = s * p.H + c;
+    uint64_t wAddr = p.w + uint64_t(wRow) * 128u;
+    uvec2 w2 = V2(wAddr).v[l]; // 8 bytes = 16 offset-binary int4 weights
+    float sg = bf16_at(p.scaleOut + uint64_t(wRow) * nGrp * 2u, grpIdx);
+
+    int wp0 = unpack_i4_to_i8x4(w2.x & 0xFFFFu);
+    int wp1 = unpack_i4_to_i8x4(w2.x >> 16u);
+    int wp2 = unpack_i4_to_i8x4(w2.y & 0xFFFFu);
+    int wp3 = unpack_i4_to_i8x4(w2.y >> 16u);
+
+    [[unroll]] for (uint t = 0u; t < BT; ++t) {
+      int acc = dotPacked4x8EXT(wp0, int(xQ[t].x))
+              + dotPacked4x8EXT(wp1, int(xQ[t].y))
+              + dotPacked4x8EXT(wp2, int(xQ[t].z))
+              + dotPacked4x8EXT(wp3, int(xQ[t].w));
+      float g = subgroupClusteredAdd(float(acc) * sg * xSc[t], 16u);
+      if (l == 0u) {
+        float xv;
+        if (XN_FP16 != 0u) {
+          xv = float(F16(p.xn + ((uint64_t(t) * 4u + s) * p.H + c) * 2u).v[0]);
+        } else {
+          xv = F32(p.xn + ((uint64_t(t) * 4u + s) * p.H + c) * 4u).v[0];
+        }
+        sumAcc[t] += xv / (1.0 + exp2(-g * LOG2E));
+      }
+    }
+  }
+
+  if (l == 0u) {
+    [[unroll]] for (uint t = 0u; t < BT; ++t) {
+      F32(p.out_ + (uint64_t(t) * p.H + c) * 4u).v[0] = 0.25 * sumAcc[t];
+    }
+  }
+}

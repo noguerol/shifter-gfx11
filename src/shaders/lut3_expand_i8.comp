@@ -1,0 +1,101 @@
+#version 460
+// Expand LUT3-G64 (3.25 bpw: 8-level INT8 codebook + BF16 scale per 64-weight group)
+// into row-major INT8 [rows][K] + per-row BF16 outputScale for prefill INT8 GEMM.
+// Eliminates the duplicated dense_i8_dup (~1,369 MiB RAM) when HX_DROP_DENSE_I8=1!
+// One 32-lane subgroup per row (no shared memory needed).
+#include "common.glsl"
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 32) in;
+
+layout(push_constant, scalar) uniform P {
+  uint64_t src, srcScale, dst, dstScale;
+  uint K, rows;
+} p;
+
+const uint LUT_LO = 0xF2D3B181u; // int8 {-127, -79, -45, -14}
+const uint LUT_HI = 0x7F4F2D0Eu; // int8 { +14, +45, +79, +127}
+
+int lut8_int(uint c) {
+  uint tbl = ((c & 4u) != 0u) ? LUT_HI : LUT_LO;
+  int v = int((tbl >> ((c & 3u) << 3u)) & 0xFFu);
+  return v >= 128 ? v - 256 : v;
+}
+
+uint code32_at(uint w0, uint w1, uint w2, uint j) {
+  uint bit = j * 3u;
+  uint wi = bit >> 5u;
+  uint bo = bit & 31u;
+  uint lo = (wi == 0u) ? w0 : ((wi == 1u) ? w1 : w2);
+  uint c = lo >> bo;
+  if (bo + 3u > 32u) {
+    uint hi = (wi == 0u) ? w1 : w2;
+    c |= hi << (32u - bo);
+  }
+  return c & 7u;
+}
+
+uint f32_to_bf16_bits(float x) {
+  uint u = floatBitsToUint(x);
+  // round-to-nearest-even to upper 16 bits
+  uint lsb = (u >> 16u) & 1u;
+  u += 0x7FFFu + lsb;
+  return u >> 16u;
+}
+
+float bf16_bits_to_f32(uint b) {
+  return uintBitsToFloat(b << 16u);
+}
+
+void main() {
+  uint r = gl_WorkGroupID.x;
+  if (r >= p.rows) return;
+  uint lane = gl_SubgroupInvocationID;
+
+  uint subBlocks = p.K >> 5u; // 32 weights/sub-block = 3 uint32 words
+  uint groups64 = p.K >> 6u;
+  U32 W = U32(p.src + uint64_t(r) * (subBlocks * 3u) * 4u);
+  uint64_t scBase = p.srcScale + uint64_t(r) * groups64 * 2u;
+
+  // Pass 1: find exact maxAbs over the row (|lut8_int(c)| * sg)
+  float maxAbs = 0.0;
+  for (uint sb = lane; sb < subBlocks; sb += 32u) {
+    uint w0 = W.v[sb * 3u];
+    uint w1 = W.v[sb * 3u + 1u];
+    uint w2 = W.v[sb * 3u + 2u];
+    float sg = bf16_at(scBase, sb >> 1u);
+    int maxCode = 0;
+    [[unroll]] for (uint j = 0u; j < 32u; ++j) {
+      int lv = lut8_int(code32_at(w0, w1, w2, j));
+      maxCode = max(maxCode, abs(lv));
+    }
+    maxAbs = max(maxAbs, float(maxCode) * sg);
+  }
+  maxAbs = subgroupMax(maxAbs);
+
+  uint rowBf16 = f32_to_bf16_bits(maxAbs > 0.0 ? (maxAbs / 127.0) : 1.0);
+  float rowScale = bf16_bits_to_f32(rowBf16);
+  float invRow = (maxAbs > 0.0 && rowScale > 0.0) ? (1.0 / rowScale) : 0.0;
+  if (lane == 0u) {
+    U16(p.dstScale).v[r] = uint16_t(rowBf16);
+  }
+
+  // Pass 2: quantize and pack 32 INT8 weights (8 uint32 words) per sub-block
+  U32 D = U32(p.dst + uint64_t(r) * p.K);
+  for (uint sb = lane; sb < subBlocks; sb += 32u) {
+    uint w0 = W.v[sb * 3u];
+    uint w1 = W.v[sb * 3u + 1u];
+    uint w2 = W.v[sb * 3u + 2u];
+    float kScale = bf16_at(scBase, sb >> 1u) * invRow;
+    uint outBase = sb * 8u;
+    [[unroll]] for (uint w4 = 0u; w4 < 8u; ++w4) {
+      uint packed = 0u;
+      [[unroll]] for (uint j = 0u; j < 4u; ++j) {
+        int lv = lut8_int(code32_at(w0, w1, w2, w4 * 4u + j));
+        int q = clamp(int(round(float(lv) * kScale)), -127, 127);
+        packed |= (uint(q) & 0xFFu) << (j * 8u);
+      }
+      D.v[outBase + w4] = packed;
+    }
+  }
+}

@@ -1,0 +1,160 @@
+#version 460
+// SQ{4,5,6}-G8A1S1 projection against A8 activation records.
+// Block of 32 weights: 4*BITS bytes of signed codes (LSB-first bitstream) then
+// one byte with four 2-bit group states s. Operand P = (2q + (s&1)) << (s>>1).
+// Full-rate biased SWAR decodes four operands directly into signed INT8 bytes
+// (zero 32-bit multiplies, zero per-weight branches for SQ4/SQ5/SQ6), halving
+// the dotPacked4x8EXT count (no separate activation group-sum pass).
+//
+// LANES lanes per row (32, or 16 when K = 512), 4 subgroups per workgroup.
+// gl_WorkGroupID.y is the batch slot: expert = sel ? sel[y] : y.
+#include "common.glsl"
+#extension GL_KHR_shader_subgroup_clustered : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 128) in;
+layout(constant_id = 0) const uint BITS = 4;
+layout(constant_id = 1) const uint LANES = 32;
+layout(constant_id = 2) const uint INDEXED = 0;
+
+layout(push_constant, scalar) uniform P {
+  uint64_t w, a8, scaleOut, out_, sel;
+  uint K, rowsPerExpert, a8Stride, outStride;
+} p;
+
+const uint BB = 4 * BITS + 1;      // bytes per block
+const uint NA = (BB + 3) / 4;       // aligned words per block
+
+void load_block(uint64_t off, out uint a[7]) {
+  uint64_t woff = off & ~uint64_t(3);
+  uint sh = uint(off & 3) * 8;
+  uint lastW = (uint(off & 3) + BB - 1) >> 2;
+  V4U v4 = V4U(p.w + woff);
+  U32 src = U32(p.w + woff);
+  uint w[8];
+  uvec4 v0 = v4.v[0];
+  w[0] = v0.x; w[1] = v0.y; w[2] = v0.z; w[3] = v0.w;
+  if (BITS == 4) {
+    w[4] = src.v[4];
+    w[5] = lastW >= 5u ? src.v[5] : 0u;
+    w[6] = 0u; w[7] = 0u;
+  } else if (BITS == 5) {
+    w[4] = src.v[4]; w[5] = src.v[5];
+    w[6] = lastW >= 6u ? src.v[6] : 0u;
+    w[7] = 0u;
+  } else {
+    w[4] = src.v[4]; w[5] = src.v[5]; w[6] = src.v[6];
+    w[7] = lastW >= 7u ? src.v[7] : 0u;
+  }
+  [[unroll]] for (uint j = 0; j < NA; ++j)
+    a[j] = sh == 0 ? w[j] : (w[j] >> sh) | (w[j + 1] << (32 - sh));
+}
+
+int code_at(uint a[7], uint e) {
+  uint pos = e * BITS, wi = pos >> 5, bo = pos & 31;
+  uint v = a[wi] >> bo;
+  if (bo + BITS > 32) v |= a[wi + 1] << (32 - bo);
+  v &= (1u << BITS) - 1;
+  const uint sign = 1u << (BITS - 1);
+  return int(v ^ sign) - int(sign);
+}
+
+uint sq_biased_finish(uint lanes, uint st) {
+  const uint SIGN = (1u << (BITS - 1)) * 0x01010101u;
+  const uint B0 = (BITS == 4 ? 0x70707070u : BITS == 5 ? 0x60606060u : 0x40404040u);
+  const uint B1 = B0 + 0x01010101u;
+  const uint B2 = (BITS == 4 ? 0x60606060u : BITS == 5 ? 0x40404040u : 0x00000000u);
+  const uint B3 = B2 + 0x02020202u;
+  uint bias = (st & 2u) == 0u ? ((st & 1u) == 0u ? B0 : B1) : ((st & 1u) == 0u ? B2 : B3);
+  uint gain = 1u + (st >> 1);
+  return ((((lanes ^ SIGN) << gain) + bias) ^ 0x80808080u);
+}
+uint sq4_quad(uint two, uint st) {
+  uint x = (two & 0xFFu) | ((two & 0xFF00u) << 8);
+  return sq_biased_finish((x | (x << 4)) & 0x0F0F0F0Fu, st);
+}
+uint sq5_quad(uint p20, uint st) {
+  uint lanes = (p20 & 0x1Fu) | ((p20 & 0x3E0u) << 3) | ((p20 & 0x7C00u) << 6) | ((p20 & 0xF8000u) << 9);
+  return sq_biased_finish(lanes, st);
+}
+uint sq6_quad(uint p24, uint st) {
+  uint lanes = (p24 & 0x3Fu) | ((p24 & 0xFC0u) << 2) | ((p24 & 0x3F000u) << 4) | ((p24 & 0xFC0000u) << 6);
+  return sq_biased_finish(lanes, st);
+}
+
+void main() {
+  uint lane = gl_SubgroupInvocationID;
+  uint sub = lane / LANES, l = lane % LANES;
+  uint r = (gl_WorkGroupID.x * 4 + gl_SubgroupID) * (32 / LANES) + sub;
+  if (r >= p.rowsPerExpert) return;
+  uint slot = gl_WorkGroupID.y;
+  uint64_t g;
+  if (INDEXED != 0u) {
+    g = uint64_t(U32(p.sel).v[r]);
+  } else {
+    uint expert = p.sel != 0 ? U32(p.sel).v[slot] : slot;
+    g = uint64_t(expert) * p.rowsPerExpert + r;
+  }
+  uint blocks = p.K / 32;
+  uint64_t rowBase = g * blocks * BB;
+  uint64_t a8 = p.a8 + uint64_t(slot) * p.a8Stride;
+  V4 X4 = V4(a8 + A8_CODES);
+
+  int acc = 0;
+  for (uint b = l; b < blocks; b += LANES) {
+    uint a[7];
+    load_block(rowBase + b * BB, a);
+    uint states = a[BITS] & 0xFFu;
+    uvec4 x0 = X4.v[b * 2];
+    uvec4 x1 = X4.v[b * 2 + 1];
+    uint s0 = (states >> 0) & 3u, s1 = (states >> 2) & 3u, s2 = (states >> 4) & 3u, s3 = (states >> 6) & 3u;
+    if (BITS == 4) {
+      acc += dotPacked4x8EXT(int(sq4_quad(a[0],       s0)), int(x0.x))
+           + dotPacked4x8EXT(int(sq4_quad(a[0] >> 16, s0)), int(x0.y))
+           + dotPacked4x8EXT(int(sq4_quad(a[1],       s1)), int(x0.z))
+           + dotPacked4x8EXT(int(sq4_quad(a[1] >> 16, s1)), int(x0.w))
+           + dotPacked4x8EXT(int(sq4_quad(a[2],       s2)), int(x1.x))
+           + dotPacked4x8EXT(int(sq4_quad(a[2] >> 16, s2)), int(x1.y))
+           + dotPacked4x8EXT(int(sq4_quad(a[3],       s3)), int(x1.z))
+           + dotPacked4x8EXT(int(sq4_quad(a[3] >> 16, s3)), int(x1.w));
+    } else if (BITS == 5) {
+      acc += dotPacked4x8EXT(int(sq5_quad(a[0],                        s0)), int(x0.x))
+           + dotPacked4x8EXT(int(sq5_quad((a[0] >> 20) | (a[1] << 12), s0)), int(x0.y))
+           + dotPacked4x8EXT(int(sq5_quad(a[1] >> 8,                   s1)), int(x0.z))
+           + dotPacked4x8EXT(int(sq5_quad((a[1] >> 28) | (a[2] << 4),  s1)), int(x0.w))
+           + dotPacked4x8EXT(int(sq5_quad((a[2] >> 16) | (a[3] << 16), s2)), int(x1.x))
+           + dotPacked4x8EXT(int(sq5_quad(a[3] >> 4,                   s2)), int(x1.y))
+           + dotPacked4x8EXT(int(sq5_quad((a[3] >> 24) | (a[4] << 8),  s3)), int(x1.z))
+           + dotPacked4x8EXT(int(sq5_quad(a[4] >> 12,                  s3)), int(x1.w));
+    } else {
+      acc += dotPacked4x8EXT(int(sq6_quad(a[0],                        s0)), int(x0.x))
+           + dotPacked4x8EXT(int(sq6_quad((a[0] >> 24) | (a[1] << 8),  s0)), int(x0.y))
+           + dotPacked4x8EXT(int(sq6_quad((a[1] >> 16) | (a[2] << 16), s1)), int(x0.z))
+           + dotPacked4x8EXT(int(sq6_quad(a[2] >> 8,                   s1)), int(x0.w))
+           + dotPacked4x8EXT(int(sq6_quad(a[3],                        s2)), int(x1.x))
+           + dotPacked4x8EXT(int(sq6_quad((a[3] >> 24) | (a[4] << 8),  s2)), int(x1.y))
+           + dotPacked4x8EXT(int(sq6_quad((a[4] >> 16) | (a[5] << 16), s3)), int(x1.z))
+           + dotPacked4x8EXT(int(sq6_quad(a[5] >> 8,                   s3)), int(x1.w));
+    }
+  }
+  acc = LANES == 16 ? subgroupClusteredAdd(acc, 16) : subgroupAdd(acc);
+
+  uint n = U32(a8).v[1];
+  float sparse = 0;
+  if (n != 0) {
+    for (uint j = l; j < n; j += LANES) {
+      uint c = U32(a8).v[2 + j];
+      uint a[7];
+      load_block(rowBase + (c / 32) * BB, a);
+      uint e = c % 32, s = (a[BITS] >> (2 * (e / 8))) & 3u;
+      int P = (2 * code_at(a, e) + int(s & 1u)) << (s >> 1);
+      sparse += float(P) * F32(a8).v[34 + j];
+    }
+    sparse = LANES == 16 ? subgroupClusteredAdd(sparse, 16) : subgroupAdd(sparse);
+  }
+
+  if (l == 0) {
+    float sc = F32(a8).v[0];
+    F32(p.out_ + uint64_t(slot) * p.outStride * 4).v[r] =
+        (float(acc) * sc + sparse) * bf16_at(p.scaleOut, uint(g));
+  }
+}

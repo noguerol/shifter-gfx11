@@ -1,0 +1,246 @@
+#version 460
+// Inkling split-K GQA decode attention (hd = 128, G = 3 query heads per KV head):
+// - 16 lanes per key row with 128-bit H8 (f16vec4 pair) coalesced loads (2 keys/wave/step,
+//   4-way prefetched) and exact 1:1 lane-to-dRel (16) coalesced rel_bias loads.
+// - Skips rel_bias completely on far chunks (dist >= extent, where rel_bias[extent] == 0).
+// - Branchless interior chunk fast path for both K and V loops.
+// Grid: (nkv, chunks, T); local_size_x = 256 (8 waves x 16 keys = 128 keys/chunk).
+#include "common.glsl"
+#extension GL_KHR_shader_subgroup_clustered : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 256) in;
+
+struct H8 { f16vec4 a, b; };
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer F16V8 { H8 v[]; };
+layout(push_constant, scalar) uniform P {
+  uint64_t q, r, sinks, relBias, kcache, vcache, part;
+  uint nh, nkv, pos0, capacity, chunks, swa, extent, chunk0;
+} p;
+
+const uint G = 3u;
+const uint CHUNK = 128u;
+const float LOG2E = 1.4426950408889634;
+const float LN2 = 0.6931471805599453;
+
+shared float pr[G][CHUNK];
+shared float red[G][8];
+shared float os[8][G][128];
+
+void main() {
+  uint kvh = gl_WorkGroupID.x, localChunk = gl_WorkGroupID.y, chunk = localChunk + p.chunk0, tok = gl_WorkGroupID.z;
+  uint t = gl_LocalInvocationID.x, sg = gl_SubgroupID, lane = gl_SubgroupInvocationID;
+  uint qpos = p.pos0 + tok;
+  uint pStart = (p.swa > 0u && qpos + 1u > p.swa) ? (qpos + 1u - p.swa) : 0u;
+  uint pEnd = qpos + 1u;
+  uint cStart = chunk * CHUNK;
+  uint cEnd = cStart + CHUNK;
+  uint64_t partStride = uint64_t(p.chunks) * 130u;
+
+  if (cEnd <= pStart || cStart >= pEnd) {
+    if (t < G) {
+      F32 part = F32(p.part + (uint64_t(tok) * p.nh + kvh * G + t) * partStride * 4u);
+      part.v[localChunk * 130u + 0u] = -1e30;
+      part.v[localChunk * 130u + 1u] = 0.0;
+    }
+    return;
+  }
+
+  uint l = lane & 15u;      // 0..15: 8 head dims per lane (128 total) & 1 rel dim per lane (16 total)
+  uint pair = lane >> 4u;   // 0..1: 2 consecutive keys per wave simultaneously
+  vec4 qa[G], qb[G];
+  float rv[G], sk[G];
+  const float invSqrt128 = inversesqrt(128.0);
+  [[unroll]] for (uint h = 0u; h < G; ++h) {
+    uint gh = kvh * G + h;
+    F4 Q4 = F4(p.q + (uint64_t(tok) * p.nh + gh) * 512u);
+    qa[h] = Q4.v[l * 2u + 0u] * invSqrt128;
+    qb[h] = Q4.v[l * 2u + 1u] * invSqrt128;
+    rv[h] = F32(p.r + (uint64_t(tok) * p.nh + gh) * 64u).v[l];
+    sk[h] = F32(p.sinks + uint64_t(tok) * p.nh * 4u).v[gh];
+  }
+
+  F16V8 K = F16V8(p.kcache + uint64_t(kvh) * p.capacity * 256u);
+  float mySc[G];
+  [[unroll]] for (uint h = 0u; h < G; ++h) mySc[h] = -1e30;
+  uint pos0 = cStart + sg * 16u;
+  bool interior = (cStart >= pStart && cEnd <= pEnd);
+  bool allFar = (cEnd - 1u + p.extent <= qpos);
+
+  if (interior && allFar) {
+    for (uint u0 = 0u; u0 < 16u; u0 += 4u) {
+      H8 kv[2];
+      [[unroll]] for (uint j = 0u; j < 2u; ++j) {
+        uint kpos = pos0 + u0 + j * 2u + pair;
+        kv[j] = K.v[kpos * 16u + l];
+      }
+      [[unroll]] for (uint j = 0u; j < 2u; ++j) {
+        uint slot = sg * 16u + u0 + j * 2u + pair;
+        vec4 ka = vec4(kv[j].a), kb = vec4(kv[j].b);
+        [[unroll]] for (uint h = 0u; h < G; ++h) {
+          float part = dot(qa[h], ka) + dot(qb[h], kb);
+          float s = (subgroupClusteredAdd(part, 16u) - sk[h]) * LOG2E;
+          if (l == 0u) {
+            pr[h][slot] = s;
+            mySc[h] = max(mySc[h], s);
+          }
+        }
+      }
+    }
+  } else if (interior) {
+    for (uint u0 = 0u; u0 < 16u; u0 += 4u) {
+      H8 kv[2];
+      float rb[2];
+      [[unroll]] for (uint j = 0u; j < 2u; ++j) {
+        uint kpos = pos0 + u0 + j * 2u + pair;
+        kv[j] = K.v[kpos * 16u + l];
+        uint dist = qpos - kpos;
+        rb[j] = (dist < p.extent) ? F32(p.relBias + uint64_t(dist) * 64u).v[l] : 0.0;
+      }
+      [[unroll]] for (uint j = 0u; j < 2u; ++j) {
+        uint slot = sg * 16u + u0 + j * 2u + pair;
+        vec4 ka = vec4(kv[j].a), kb = vec4(kv[j].b);
+        [[unroll]] for (uint h = 0u; h < G; ++h) {
+          float part = dot(qa[h], ka) + dot(qb[h], kb) + rb[j] * rv[h];
+          float s = (subgroupClusteredAdd(part, 16u) - sk[h]) * LOG2E;
+          if (l == 0u) {
+            pr[h][slot] = s;
+            mySc[h] = max(mySc[h], s);
+          }
+        }
+      }
+    }
+  } else {
+    for (uint u0 = 0u; u0 < 16u; u0 += 4u) {
+      H8 kv[2];
+      float rb[2];
+      [[unroll]] for (uint j = 0u; j < 2u; ++j) {
+        uint kpos = pos0 + u0 + j * 2u + pair;
+        if (kpos >= pStart && kpos < pEnd) {
+          kv[j] = K.v[kpos * 16u + l];
+          uint dist = qpos - kpos;
+          rb[j] = (dist < p.extent) ? F32(p.relBias + uint64_t(dist) * 64u).v[l] : 0.0;
+        }
+      }
+      [[unroll]] for (uint j = 0u; j < 2u; ++j) {
+        uint kpos = pos0 + u0 + j * 2u + pair;
+        uint slot = sg * 16u + u0 + j * 2u + pair;
+        if (kpos >= pStart && kpos < pEnd) {
+          vec4 ka = vec4(kv[j].a), kb = vec4(kv[j].b);
+          [[unroll]] for (uint h = 0u; h < G; ++h) {
+            float part = dot(qa[h], ka) + dot(qb[h], kb) + rb[j] * rv[h];
+            float s = (subgroupClusteredAdd(part, 16u) - sk[h]) * LOG2E;
+            if (l == 0u) {
+              pr[h][slot] = s;
+              mySc[h] = max(mySc[h], s);
+            }
+          }
+        } else if (l == 0u) {
+          [[unroll]] for (uint h = 0u; h < G; ++h) pr[h][slot] = -1e30;
+        }
+      }
+    }
+  }
+
+  [[unroll]] for (uint h = 0u; h < G; ++h) {
+    float mh = max(mySc[h], subgroupShuffleXor(mySc[h], 16));
+    if (lane == 0u) red[h][sg] = mh;
+  }
+  barrier();
+
+  float m[G], ls[G];
+  [[unroll]] for (uint h = 0u; h < G; ++h) {
+    float mh = -1e30;
+    [[unroll]] for (uint s = 0u; s < 8u; ++s) mh = max(mh, red[h][s]);
+    m[h] = mh;
+  }
+  if (t < CHUNK) {
+    uint kpos = cStart + t;
+    bool valid = interior || (kpos >= pStart && kpos < pEnd);
+    [[unroll]] for (uint h = 0u; h < G; ++h) {
+      float w = valid ? exp2(pr[h][t] - m[h]) : 0.0;
+      pr[h][t] = w;
+      float ws = subgroupAdd(w);
+      if (subgroupElect()) red[h][sg] = ws;
+    }
+  } else if (subgroupElect()) {
+    [[unroll]] for (uint h = 0u; h < G; ++h) red[h][sg] = 0.0;
+  }
+  barrier();
+
+  [[unroll]] for (uint h = 0u; h < G; ++h) {
+    float s = 0.0;
+    [[unroll]] for (uint w = 0u; w < 4u; ++w) s += red[h][w];
+    ls[h] = s;
+  }
+
+  F16V8 V = F16V8(p.vcache + uint64_t(kvh) * p.capacity * 256u);
+  vec4 oa[G], ob[G];
+  [[unroll]] for (uint h = 0u; h < G; ++h) { oa[h] = vec4(0.0); ob[h] = vec4(0.0); }
+  if (interior) {
+    for (uint u0 = 0u; u0 < 16u; u0 += 4u) {
+      H8 vv[2];
+      [[unroll]] for (uint j = 0u; j < 2u; ++j) {
+        uint kpos = pos0 + u0 + j * 2u + pair;
+        vv[j] = V.v[kpos * 16u + l];
+      }
+      [[unroll]] for (uint j = 0u; j < 2u; ++j) {
+        uint slot = sg * 16u + u0 + j * 2u + pair;
+        vec4 va = vec4(vv[j].a), vb = vec4(vv[j].b);
+        [[unroll]] for (uint h = 0u; h < G; ++h) {
+          float w = pr[h][slot];
+          oa[h] = fma(vec4(w), va, oa[h]);
+          ob[h] = fma(vec4(w), vb, ob[h]);
+        }
+      }
+    }
+  } else {
+    for (uint u0 = 0u; u0 < 16u; u0 += 4u) {
+      H8 vv[2];
+      [[unroll]] for (uint j = 0u; j < 2u; ++j) {
+        uint kpos = pos0 + u0 + j * 2u + pair;
+        if (kpos >= pStart && kpos < pEnd) vv[j] = V.v[kpos * 16u + l];
+      }
+      [[unroll]] for (uint j = 0u; j < 2u; ++j) {
+        uint kpos = pos0 + u0 + j * 2u + pair;
+        if (kpos >= pStart && kpos < pEnd) {
+          uint slot = sg * 16u + u0 + j * 2u + pair;
+          vec4 va = vec4(vv[j].a), vb = vec4(vv[j].b);
+          [[unroll]] for (uint h = 0u; h < G; ++h) {
+            float w = pr[h][slot];
+            oa[h] = fma(vec4(w), va, oa[h]);
+            ob[h] = fma(vec4(w), vb, ob[h]);
+          }
+        }
+      }
+    }
+  }
+
+  [[unroll]] for (uint h = 0u; h < G; ++h) {
+    oa[h] += subgroupShuffleXor(oa[h], 16);
+    ob[h] += subgroupShuffleXor(ob[h], 16);
+    if (pair == 0u) {
+      os[sg][h][l * 8u + 0u] = oa[h].x;
+      os[sg][h][l * 8u + 1u] = oa[h].y;
+      os[sg][h][l * 8u + 2u] = oa[h].z;
+      os[sg][h][l * 8u + 3u] = oa[h].w;
+      os[sg][h][l * 8u + 4u] = ob[h].x;
+      os[sg][h][l * 8u + 5u] = ob[h].y;
+      os[sg][h][l * 8u + 6u] = ob[h].z;
+      os[sg][h][l * 8u + 7u] = ob[h].w;
+    }
+  }
+  barrier();
+  if (t < 128u) {
+    [[unroll]] for (uint h = 0u; h < G; ++h) {
+      uint gh = kvh * G + h;
+      F32 part = F32(p.part + (uint64_t(tok) * p.nh + gh) * partStride * 4u);
+      if (t == 0u) {
+        part.v[localChunk * 130u + 0u] = m[h] * LN2;
+        part.v[localChunk * 130u + 1u] = ls[h];
+      }
+      float sum = 0.0;
+      [[unroll]] for (uint s = 0u; s < 8u; ++s) sum += os[s][h][t];
+      part.v[localChunk * 130u + 2u + t] = sum;
+    }
+  }
+}

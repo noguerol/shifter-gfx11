@@ -1,0 +1,106 @@
+{
+  "label": "qwen4-e1-smooth12-l1l4",
+  "date": "2026-12-23",
+  "hardware": "HX 370 / Radeon 890M 32GB 35W",
+  "single_decode_12samples": {
+    "code": {
+      "mean": 63.76,
+      "min": 56.76,
+      "max": 70.21
+    },
+    "prose": {
+      "mean": 56.3,
+      "min": 48.1,
+      "max": 66.85
+    },
+    "copy": {
+      "mean": 107.76,
+      "min": 98.07,
+      "max": 114.82
+    }
+  },
+  "cold_prefill_two_passes": {
+    "4k": {
+      "tokens": [
+        4144,
+        4144
+      ],
+      "tok_s": [
+        938.4,
+        981.7
+      ],
+      "ttft_s": [
+        4.42,
+        4.22
+      ]
+    },
+    "16k": {
+      "tokens": [
+        16431,
+        16432
+      ],
+      "tok_s": [
+        1056.0,
+        1063.1
+      ],
+      "ttft_s": [
+        15.56,
+        15.46
+      ]
+    },
+    "32k": {
+      "tokens": [
+        32816,
+        32815
+      ],
+      "tok_s": [
+        1059.4,
+        1059.3
+      ],
+      "ttft_s": [
+        30.98,
+        30.98
+      ]
+    }
+  },
+  "multislot_direct_decode_batch_35w": {
+    "B2": 64.5,
+    "B3": 82.5,
+    "B4": 88.7
+  },
+  "multislot_spec_k_at100": {
+    "B2K2": 102.3,
+    "B2K3": 108.1,
+    "B4K1": 108.6
+  },
+  "quality_": {
+    "mmlu": "234/300 (78.0%, CI72.97-82.32, trunc1, no_fmt8)",
+    "gsm": "96/100 (96.0%, CI90.16-98.43)",
+    "combined": "330/400 (82.5%, CI78.47-85.91)",
+    "agentic": "22/22",
+    "needle_32k": "5/5+multihop"
+  },
+  "long_profiles": {
+    "32gb_2x128k": "2/2 wall298.45s",
+    "32gb_4x64k": "4/4 wall295.08s",
+    "32gb_1x256k": "1/1 wall286.21s allocated16.43GiB",
+    "cap_1x128k": "1/1 wall128.98s",
+    "cap_2x64k": "2/2 wall142.50s"
+  },
+  "notes": "HX 370 35W; aggregate decode sums steady-state tokens/s across slots; HTTP end-to-end wall times are latency measurements including prefill and are not decode throughput.",
+  "multislot_aggregate_decode": {
+    "B2": 64.5,
+    "B3": 82.5,
+    "B4": 88.7,
+    "per_slot": {
+      "B2": 32.3,
+      "B3": 27.5,
+      "B4": 22.2
+    },
+    "speedup_vs_single_code": {
+      "B2": 1.01,
+      "B3": 1.29,
+      "B4": 1.39
+    }
+  }
+}
