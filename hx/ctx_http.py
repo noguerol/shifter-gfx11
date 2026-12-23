@@ -1,13 +1,25 @@
 #!/usr/bin/env python3
 """Long-context request through the HTTP server: prefill (TTFT) and decode time.
 Usage: ctx_http.py SIZE[,SIZE...] [URL] [GEN]"""
-import json, sys, time, urllib.request
+import json, os, sys, time, urllib.request
 from pathlib import Path
 from tokenizers import Tokenizer
 sizes = [int(x) for x in sys.argv[1].split(',')]
 url = sys.argv[2] if len(sys.argv) > 2 else 'http://127.0.0.1:8081/v1'
 gen = int(sys.argv[3]) if len(sys.argv) > 3 else 32
-tk = Tokenizer.from_file('models/qwen4/tokenizer.json')
+def tokenizer_path():
+    candidates = []
+    if os.getenv('TOKENIZER'):
+        candidates.append(Path(os.environ['TOKENIZER']))
+    if os.getenv('MODEL_DIR'):
+        candidates.append(Path(os.environ['MODEL_DIR']) / 'tokenizer.json')
+    candidates.append(Path('models/qwen4/tokenizer.json'))
+    candidates.extend(sorted(Path('models').glob('*/tokenizer.json')))
+    for p in candidates:
+        if p.is_file():
+            return p
+    raise SystemExit('ctx_http.py: tokenizer.json not found; set MODEL_DIR or TOKENIZER')
+tk = Tokenizer.from_file(str(tokenizer_path()))
 source = tk.encode('\n\n'.join(f.read_text(errors='ignore') for f in sorted((Path.home() / 'ctx-corpus').glob('*.txt')))).ids
 for size in sizes:
     text = tk.decode(source[:size]) + '\n\nEn una frase, resume de qué trata el texto anterior.'
