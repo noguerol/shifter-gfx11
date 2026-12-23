@@ -9,7 +9,7 @@ SHA-256 verification workflow for the `qwen4-e1-smooth12` model release.
 - **EXL3 baseline:** [`turboderp/Qwen4-35B-A3B-exl3`](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3)
 - **Inference engine:** [`noguerol/shifter-gfx11`](https://github.com/noguerol/shifter-gfx11) (fork of [`busterwood/shifter-780m`](https://github.com/busterwood/shifter-780m))
 - **External Engram companion:** [`ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) (`ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf`, 21.76 GB; not duplicated here). The tested BF16 vision projector (`mmproj-Qwen4-35B-A3B-BF16.gguf`) from that repo IS included in the model repo; `HX_VISION_I8=1` performs INT8 quantization on load (no separate INT8 mmproj file).
-- **Release status:** **private until public launch**. The remote repo currently reports `private: true`; keep it private until the GitHub repository is published and the owner explicitly approves making the model repo public. Files, evaluations, LFS OIDs/sizes and SHA-256 are staged in the private repo; verify them before flipping visibility. `quantization_config.json` uses integer `bits: 3` as required by the Transformers/HF config schema (the checkpoint remains mixed 2.5/3.0 bpw).
+- **Release status:** **public** (GitHub `noguerol/shifter-gfx11` and HF `off-engineering/Qwen4-35B-A3B-shifter-gfx11` are public). All files and evaluations are present, and `SHA256SUMS` covers the published tree (61 files excluding itself). `quantization_config.json` uses integer `bits: 3` as required by the Transformers/HF config schema (the checkpoint remains mixed 2.5/3.0 bpw).
 
 ## License decision: Apache-2.0
 
