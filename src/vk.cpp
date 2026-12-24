@@ -41,13 +41,27 @@ Gpu::Gpu(bool verbose) {
   std::vector<VkPhysicalDevice> devs(n);
   vkEnumeratePhysicalDevices(instance_, &n, devs.data());
   phys_ = devs[0];
-  for (auto d : devs) {
-    VkPhysicalDeviceProperties p;
-    vkGetPhysicalDeviceProperties(d, &p);
-    if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ||
-        p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
-      phys_ = d;
-      break;
+  bool picked = false;
+  if (const char *want = std::getenv("SHIFTER_VK_DEVICE"); want && want[0]) {
+    for (auto d : devs) {
+      VkPhysicalDeviceProperties p;
+      vkGetPhysicalDeviceProperties(d, &p);
+      if (std::strstr(p.deviceName, want)) { phys_ = d; picked = true; break; }
+    }
+  }
+  if (!picked && std::getenv("SHIFTER_VK_INDEX")) {
+    long idx = std::strtol(std::getenv("SHIFTER_VK_INDEX"), nullptr, 10);
+    if (idx >= 0 && idx < long(n)) { phys_ = devs[size_t(idx)]; picked = true; }
+  }
+  if (!picked) {
+    for (auto d : devs) {
+      VkPhysicalDeviceProperties p;
+      vkGetPhysicalDeviceProperties(d, &p);
+      if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ||
+          p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
+        phys_ = d;
+        break;
+      }
     }
   }
 
@@ -317,6 +331,10 @@ Gpu::~Gpu() {
   }
   upload_flush(); // never leak staged chunks into resource teardown
   free(staging_);
+  for (auto &s : blockSlabs_)
+    if (s.memory != VK_NULL_HANDLE)
+      vkFreeMemory(device_, s.memory, nullptr);
+  blockSlabs_.clear();
   for (auto p : pipelines_)
     vkDestroyPipeline(device_, p, nullptr);
   for (auto m : modules_)
@@ -530,6 +548,139 @@ void Gpu::bind_sparse_slices(Buffer &b, uint32_t nSlices, uint64_t sliceStride,
   allocated_ += slabBytes;
   if (slabDev) allocatedDevice_ += slabBytes;
   else allocatedHost_ += slabBytes;
+}
+
+uint32_t Gpu::alloc_sparse_block(const Buffer &proto, uint64_t bytes, const char *what) {
+  if (!proto.sparse)
+    throw Error(std::string("alloc_sparse_block needs sparse prototype: ") + what);
+  if (proto.sparseAlign && (bytes % proto.sparseAlign) != 0)
+    throw Error(std::string("sparse block size unaligned: ") + what);
+  VkMemoryAllocateFlagsInfo mafi{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
+  mafi.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+  VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &mafi};
+  mai.allocationSize = bytes;
+  mai.memoryTypeIndex = proto.sparseMemType;
+  VkDeviceMemory slab = VK_NULL_HANDLE;
+  VkResult ar = vkAllocateMemory(device_, &mai, nullptr, &slab);
+  if (ar == VK_ERROR_OUT_OF_DEVICE_MEMORY || ar == VK_ERROR_OUT_OF_HOST_MEMORY) {
+    uint32_t t = find_memory(proto.sparseTypeBits,
+                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0);
+    if (t != UINT32_MAX && t != proto.sparseMemType) {
+      mai.memoryTypeIndex = t;
+      ar = vkAllocateMemory(device_, &mai, nullptr, &slab);
+      if (ar == VK_SUCCESS)
+        std::fprintf(stderr, "vk: %s: device-local heap full, block of %.1f MiB bound from host-visible (GTT) memory\n",
+                     what, double(bytes) / 1048576.0);
+    }
+  }
+  check(ar, what);
+  const uint32_t hi = mem_.memoryTypes[mai.memoryTypeIndex].heapIndex;
+  const bool dev = hi < mem_.memoryHeapCount &&
+                   (mem_.memoryHeaps[hi].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT);
+  uint32_t idx = 0;
+  if (!freeBlockIds_.empty()) {
+    idx = freeBlockIds_.back();
+    freeBlockIds_.pop_back();
+  } else {
+    idx = uint32_t(blockSlabs_.size());
+    blockSlabs_.push_back({});
+  }
+  blockSlabs_[idx] = BlockSlab{slab, bytes, 1u, dev};
+  blockSlabBytes_ += bytes;
+  blockSlabCount_++;
+  allocated_ += bytes;
+  if (dev) allocatedDevice_ += bytes;
+  else allocatedHost_ += bytes;
+  return idx + 1u;
+}
+
+void Gpu::retain_sparse_block(uint32_t id) {
+  if (id == 0 || id > blockSlabs_.size() || blockSlabs_[id - 1].memory == VK_NULL_HANDLE)
+    throw Error("retain_sparse_block: invalid block id");
+  blockSlabs_[id - 1].refs++;
+}
+
+void Gpu::release_sparse_block(uint32_t id) {
+  if (id == 0 || id > blockSlabs_.size() || blockSlabs_[id - 1].memory == VK_NULL_HANDLE)
+    return;
+  auto &s = blockSlabs_[id - 1];
+  if (--s.refs > 0)
+    return;
+  vkFreeMemory(device_, s.memory, nullptr);
+  allocated_ -= s.bytes;
+  if (s.devLocal) allocatedDevice_ -= s.bytes;
+  else allocatedHost_ -= s.bytes;
+  blockSlabBytes_ -= s.bytes;
+  blockSlabCount_--;
+  freeBlockIds_.push_back(id - 1u);
+  s = BlockSlab{};
+}
+
+void Gpu::unbind_sparse_block(Buffer &b, uint32_t nSlices, uint64_t sliceStride,
+                              uint64_t sliceOffset, uint64_t sliceBytes, const char *what) {
+  if (!b.sparse)
+    return;
+  std::vector<VkSparseMemoryBind> binds(nSlices);
+  for (uint32_t s = 0; s < nSlices; ++s) {
+    binds[s].resourceOffset = uint64_t(s) * sliceStride + sliceOffset;
+    binds[s].size = sliceBytes;
+    binds[s].memory = VK_NULL_HANDLE;
+    binds[s].memoryOffset = 0;
+    binds[s].flags = 0;
+  }
+  VkSparseBufferMemoryBindInfo bbi{};
+  bbi.buffer = b.buffer;
+  bbi.bindCount = nSlices;
+  bbi.pBinds = binds.data();
+  VkBindSparseInfo bsi{VK_STRUCTURE_TYPE_BIND_SPARSE_INFO};
+  bsi.bufferBindCount = 1;
+  bsi.pBufferBinds = &bbi;
+  check(vkResetFences(device_, 1, &fence_), "vkResetFences");
+  check(vkQueueBindSparse(queue_, 1, &bsi, fence_), what);
+  check(vkWaitForFences(device_, 1, &fence_, VK_TRUE, UINT64_MAX), "vkWaitForFences");
+}
+
+void Gpu::bind_sparse_block(Buffer &b, uint32_t id, uint32_t nSlices, uint64_t sliceStride,
+                            uint64_t sliceOffset, uint64_t sliceBytes, uint64_t memOffset,
+                            bool zero, bool replace, const char *what) {
+  if (!b.sparse || id == 0 || id > blockSlabs_.size() ||
+      blockSlabs_[id - 1].memory == VK_NULL_HANDLE)
+    throw Error(std::string("bind_sparse_block: invalid args for ") + what);
+  const auto &slab = blockSlabs_[id - 1];
+  if (memOffset + uint64_t(nSlices) * sliceBytes > slab.bytes)
+    throw Error(std::string("bind_sparse_block: slab too small for ") + what);
+  if ((sliceStride % b.sparseAlign) != 0 || (sliceOffset % b.sparseAlign) != 0 ||
+      (sliceBytes % b.sparseAlign) != 0 || (memOffset % b.sparseAlign) != 0)
+    throw Error(std::string("bind_sparse_block: unaligned for ") + what);
+  auto submitBinds = [&](VkDeviceMemory mem, bool useMem) {
+    std::vector<VkSparseMemoryBind> binds(nSlices);
+    for (uint32_t s = 0; s < nSlices; ++s) {
+      binds[s].resourceOffset = uint64_t(s) * sliceStride + sliceOffset;
+      binds[s].size = sliceBytes;
+      binds[s].memory = useMem ? mem : VK_NULL_HANDLE;
+      binds[s].memoryOffset = useMem ? memOffset + uint64_t(s) * sliceBytes : 0;
+      binds[s].flags = 0;
+    }
+    VkSparseBufferMemoryBindInfo bbi{};
+    bbi.buffer = b.buffer;
+    bbi.bindCount = nSlices;
+    bbi.pBinds = binds.data();
+    VkBindSparseInfo bsi{VK_STRUCTURE_TYPE_BIND_SPARSE_INFO};
+    bsi.bufferBindCount = 1;
+    bsi.pBufferBinds = &bbi;
+    check(vkResetFences(device_, 1, &fence_), "vkResetFences");
+    check(vkQueueBindSparse(queue_, 1, &bsi, fence_), what);
+    check(vkWaitForFences(device_, 1, &fence_, VK_TRUE, UINT64_MAX), "vkWaitForFences");
+  };
+  if (replace)
+    submitBinds(VK_NULL_HANDLE, false);
+  submitBinds(slab.memory, true);
+  if (zero) {
+    begin();
+    for (uint32_t s = 0; s < nSlices; ++s)
+      vkCmdFillBuffer(cmd_, b.buffer, uint64_t(s) * sliceStride + sliceOffset, sliceBytes, 0);
+    submit_wait();
+  }
 }
 
 void Gpu::free(Buffer &b) {

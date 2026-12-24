@@ -81,8 +81,8 @@ struct HcCombinePush {
 struct PleGatePush { uint64_t key, res, val, normK, normQ, normC, gated, normOut; uint32_t H, hc; float eps; };
 struct PleConvPush { uint64_t norm, gated, res, w, ring, ringOut; uint32_t C, T; };
 struct Q4MtpPrepPush { uint64_t emb, hid, enorm, hnorm, out; uint32_t H, hc; float eps; };
-struct QsaPrepPush { uint64_t qk, qNorm, iqr, rawK; uint32_t pos0, rot, qkStride; float eps, theta; uint64_t ropePosBuf = 0; int32_t ropeOffset = 0; uint32_t ropeBufBase = 0; };
-struct QsaPoolPush { uint64_t rawK, kNorm, pooledK; uint32_t firstPool, rot; float eps, theta; uint64_t ropePosBuf = 0; int32_t ropeOffset = 0; uint32_t ropeBufBase = 0; };
+struct QsaPrepPush { uint64_t qk, qNorm, iqr, rawK; uint32_t pos0, rot, qkStride; float eps, theta; uint64_t ropePosBuf = 0; int32_t ropeOffset = 0; uint32_t ropeBufBase = 0; uint32_t rawRing = 0, pad = 0; };
+struct QsaPoolPush { uint64_t rawK, kNorm, pooledK; uint32_t firstPool, rot; float eps, theta; uint64_t ropePosBuf = 0; int32_t ropeOffset = 0; uint32_t ropeBufBase = 0; uint64_t rawTmp = 0; uint32_t tmpPos0 = 0, pad = 0; };
 struct QsaScorePush { uint64_t iqr, pooledK, scores; uint32_t pos0, scoreStride; };
 struct QsaScoreWmmaPush { uint64_t iqr, pooledK, scores; uint32_t pos0, scoreStride, bt, maxRealPools; };
 struct QsaTopkPush { uint64_t scores, selPools; uint32_t pos0, scoreStride, topK; };
@@ -521,31 +521,54 @@ void Model::qwen4_init(const std::filesystem::path &spv) {
     kvCommitted_ = opt_.capacity;
   }
 
-  // QSA Indexer rawK ([qsaLayers, capacity, 128] FP16) & pooledK ([qsaLayers, capacity/4, 128] FP16)
-  uint64_t rawSliceStride = uint64_t(opt_.capacity) * 256u;
+  // QSA Indexer: transient rawK in a tiny per-layer ring (16 rows/layer) plus
+  // a current-call temp buffer, and pooledK ([qsaLayers, capacity/4, 128] FP16).
+  // rawK is only consumed by qwen4_qsa_pool, never by attention or indexer score.
+  const uint32_t qsaRawTmpRows = std::max<uint32_t>(opt_.chunk, MaxVerify);
+  qsaRawRing_ = gpu_.alloc(uint64_t(qsaLayers_) * QsaRawRingRows * 256u, "qsa raw ring");
+  qsaRawTmp_ = gpu_.alloc(uint64_t(qsaRawTmpRows) * 256u, "qsa raw tmp");
+  gpu_.fill_zero(qsaRawRing_);
   uint64_t poolSliceStride = uint64_t(opt_.capacity / 4u) * 256u;
-  uint64_t rawTotal = uint64_t(qsaLayers_) * rawSliceStride;
   uint64_t poolTotal = uint64_t(qsaLayers_) * poolSliceStride;
   if (gpu_.info().sparseBuffer && !std::getenv("ENGINE_EAGER_KV")) {
-    vk::Buffer spR = gpu_.alloc_sparse(rawTotal, "qsa rawK");
     vk::Buffer spP = gpu_.alloc_sparse(poolTotal, "qsa pooledK");
-    if (spR.sparseAlign > 0 && spP.sparseAlign > 0 &&
-        (rawSliceStride % spR.sparseAlign) == 0 && (uint64_t(1024) * 256u % spR.sparseAlign) == 0 &&
-        (poolSliceStride % spP.sparseAlign) == 0 && (uint64_t(256) * 256u % spP.sparseAlign) == 0) {
-      qsaRawK_ = std::move(spR);
+    if (spP.sparseAlign > 0 && (poolSliceStride % spP.sparseAlign) == 0 &&
+        (uint64_t(256) * 256u % spP.sparseAlign) == 0) {
       qsaPooledK_ = std::move(spP);
       qsaCommitted_ = 0;
     } else {
-      gpu_.free(spR);
       gpu_.free(spP);
-      qsaRawK_ = gpu_.alloc(rawTotal, "qsa rawK");
       qsaPooledK_ = gpu_.alloc(poolTotal, "qsa pooledK");
       qsaCommitted_ = opt_.capacity;
     }
   } else {
-    qsaRawK_ = gpu_.alloc(rawTotal, "qsa rawK");
     qsaPooledK_ = gpu_.alloc(poolTotal, "qsa pooledK");
     qsaCommitted_ = opt_.capacity;
+  }
+
+  // P2-2: shared sparse KV/QSA blocks (4096 tokens = 440 x 64 KiB pages).
+  // Disable with HX_KV_BLOCKS=0 to keep the legacy linear slab path.
+  const char *kbEnv = std::getenv("HX_KV_BLOCKS");
+  useKvBlocks_ = kv_.sparse && qsaPooledK_.sparse &&
+                 (opt_.capacity % KvBlockTokens) == 0 &&
+                 !(kbEnv && std::atoi(kbEnv) == 0);
+  if (useKvBlocks_) {
+    kvBlockSliceBytes_ = uint32_t(uint64_t(KvBlockTokens) * kvElemBytes_);
+    qsaBlockSliceBytes_ = uint32_t(uint64_t(KvBlockTokens / 4u) * 256u);
+    kvBlockBytes_ = uint32_t(uint64_t(kv_slice_count()) * kvBlockSliceBytes_ +
+                             uint64_t(qsaLayers_) * qsaBlockSliceBytes_);
+    if ((kvBlockSliceBytes_ % kv_.sparseAlign) != 0 ||
+        (qsaBlockSliceBytes_ % qsaPooledK_.sparseAlign) != 0 ||
+        (uint64_t(kv_slice_count()) * kvBlockSliceBytes_ % qsaPooledK_.sparseAlign) != 0) {
+      useKvBlocks_ = false;
+    } else {
+      liveKvBlocks_.assign(opt_.capacity / KvBlockTokens, 0);
+      kvBlockScratch_ = gpu_.alloc_sparse(uint64_t(kv_slice_count()) * kvBlockSliceBytes_, "kv block scratch");
+      qsaBlockScratch_ = gpu_.alloc_sparse(uint64_t(qsaLayers_) * qsaBlockSliceBytes_, "qsa block scratch");
+      std::fprintf(stderr, "kv cache: sparse blocks (%u tok, %.2f MiB/block, %u slots)\n",
+                   KvBlockTokens, double(kvBlockBytes_) / 1048576.0,
+                   opt_.capacity / KvBlockTokens);
+    }
   }
 
   if (mtpEnabled_) {
@@ -603,7 +626,7 @@ void Model::qwen4_init(const std::filesystem::path &spv) {
                  " [init %.1f s, reset %.2f s]\n",
                  c.layers, gdnLayers, attnLayers, mtpEnabled_ ? " + MTP" : "",
                  gpu_.allocated() / 1073741824.0, state_.size / 1048576.0,
-                 (kv_.size + qsaRawK_.size + qsaPooledK_.size) / 1048576.0, opt_.capacity,
+                 (kv_.size + qsaRawRing_.size + qsaRawTmp_.size + qsaPooledK_.size) / 1048576.0, opt_.capacity,
                  kv_.sparse ? ", sparse paged" : "", initSec, resetSec);
 }
 
@@ -1155,15 +1178,64 @@ void Model::qwen4_alloc_batch() {
   gpu_.fill_zero(batch_);
 }
 
+void Model::qwen4_release_block_table(std::vector<uint32_t> &table) {
+  for (uint32_t &id : table) {
+    if (id) {
+      gpu_.release_sparse_block(id);
+      id = 0;
+    }
+  }
+  table.clear();
+}
+
+void Model::qwen4_release_live_blocks() {
+  if (!useKvBlocks_) return;
+  const uint64_t kvSliceStride = uint64_t(opt_.capacity) * kvElemBytes_;
+  const uint64_t poolSliceStride = uint64_t(opt_.capacity / 4u) * 256u;
+  for (uint32_t b = 0; b < liveKvBlocks_.size(); ++b) {
+    if (!liveKvBlocks_[b]) continue;
+    gpu_.unbind_sparse_block(kv_, kv_slice_count(), kvSliceStride,
+                             uint64_t(b) * uint64_t(KvBlockTokens) * kvElemBytes_,
+                             kvBlockSliceBytes_, "kv live unbind");
+    gpu_.unbind_sparse_block(qsaPooledK_, qsaLayers_, poolSliceStride,
+                             uint64_t(b) * qsaBlockSliceBytes_, qsaBlockSliceBytes_,
+                             "qsa live unbind");
+  }
+  qwen4_release_block_table(liveKvBlocks_);
+  liveKvBlocks_.assign(opt_.capacity / KvBlockTokens, 0);
+}
+
+void Model::qwen4_ensure_live_blocks(uint32_t needPositions) {
+  if (!useKvBlocks_ || needPositions == 0) return;
+  const uint32_t maxBlocks = opt_.capacity / KvBlockTokens;
+  if (liveKvBlocks_.size() < maxBlocks) liveKvBlocks_.resize(maxBlocks, 0);
+  uint32_t needBlocks = (needPositions + KvBlockTokens - 1u) / KvBlockTokens;
+  if (needBlocks > maxBlocks) throw sq::Error("qwen4 block capacity exceeded");
+  const uint64_t kvSliceStride = uint64_t(opt_.capacity) * kvElemBytes_;
+  const uint64_t poolSliceStride = uint64_t(opt_.capacity / 4u) * 256u;
+  for (uint32_t b = 0; b < needBlocks; ++b) {
+    if (liveKvBlocks_[b]) continue;
+    uint32_t id = gpu_.alloc_sparse_block(kv_, kvBlockBytes_, "kv block live");
+    gpu_.bind_sparse_block(kv_, id, kv_slice_count(), kvSliceStride,
+                           uint64_t(b) * uint64_t(KvBlockTokens) * kvElemBytes_,
+                           kvBlockSliceBytes_, 0, true, false, "kv block live");
+    gpu_.bind_sparse_block(qsaPooledK_, id, qsaLayers_, poolSliceStride,
+                           uint64_t(b) * qsaBlockSliceBytes_, qsaBlockSliceBytes_,
+                           uint64_t(kv_slice_count()) * kvBlockSliceBytes_, true, false,
+                           "qsa block live");
+    liveKvBlocks_[b] = id;
+  }
+  kvCommitted_ = needBlocks * KvBlockTokens;
+  qsaCommitted_ = needBlocks * KvBlockTokens;
+}
+
 void Model::qwen4_ensure_qsa(uint32_t needPositions) {
-  if (!qsaRawK_.sparse || needPositions <= qsaCommitted_)
+  if (!qsaPooledK_.sparse || needPositions <= qsaCommitted_)
     return;
   constexpr uint32_t SlabTokens = 1024;
   uint32_t target = ((needPositions + SlabTokens - 1) / SlabTokens) * SlabTokens;
   if (target > opt_.capacity) target = opt_.capacity;
   if (target <= qsaCommitted_) return;
-  gpu_.bind_sparse_slices(qsaRawK_, qsaLayers_, uint64_t(opt_.capacity) * 256u,
-                          uint64_t(qsaCommitted_) * 256u, uint64_t(target) * 256u, "qsa rawK slab");
   gpu_.bind_sparse_slices(qsaPooledK_, qsaLayers_, uint64_t(opt_.capacity / 4u) * 256u,
                           uint64_t(qsaCommitted_ / 4u) * 256u, uint64_t(target / 4u) * 256u, "qsa pool slab");
   qsaCommitted_ = target;
@@ -1178,22 +1250,26 @@ void Model::qwen4_reset() {
   pleTokenRing_[1] = ple::missing_token;
   lastLogits_.clear();
   gpu_.fill_zero(state_);
-  if (kv_.sparse) {
-    if (kvCommitted_ > 0)
-      gpu_.fill_zero_slices(kv_, kv_slice_count(), uint64_t(opt_.capacity) * kvElemBytes_,
-                            uint64_t(kvCommitted_) * kvElemBytes_);
-  } else {
-    gpu_.fill_zero(kv_);
+  if (!useKvBlocks_) {
+    if (kv_.sparse) {
+      if (kvCommitted_ > 0)
+        gpu_.fill_zero_slices(kv_, kv_slice_count(), uint64_t(opt_.capacity) * kvElemBytes_,
+                              uint64_t(kvCommitted_) * kvElemBytes_);
+    } else {
+      gpu_.fill_zero(kv_);
+    }
   }
-  if (qsaRawK_.sparse) {
+  gpu_.fill_zero(qsaRawRing_);
+  if (useKvBlocks_) {
+    qwen4_release_live_blocks();
+    kvCommitted_ = 0;
+    qsaCommitted_ = 0;
+  } else if (qsaPooledK_.sparse) {
     if (qsaCommitted_ > 0) {
-      gpu_.fill_zero_slices(qsaRawK_, qsaLayers_, uint64_t(opt_.capacity) * 256u,
-                            uint64_t(qsaCommitted_) * 256u);
       gpu_.fill_zero_slices(qsaPooledK_, qsaLayers_, uint64_t(opt_.capacity / 4u) * 256u,
                             uint64_t(qsaCommitted_ / 4u) * 256u);
     }
   } else {
-    gpu_.fill_zero(qsaRawK_);
     gpu_.fill_zero(qsaPooledK_);
   }
 }
@@ -1514,8 +1590,11 @@ void Model::qwen4_record_qsa_layer(const std::string &p, uint32_t attnIdx, uint6
   const uint32_t QW = (2 * c.heads + 2 * c.kvHeads) * 256;
   const uint64_t kvBytes = uint64_t(c.kvHeads) * opt_.capacity * kv_row_bytes();
   const uint64_t kc = kv_.address + uint64_t(attnIdx) * 2 * kvBytes, vc = kc + kvBytes;
-  const uint64_t rawK = qsaRawK_.address + uint64_t(attnIdx) * uint64_t(opt_.capacity) * 256u;
+  const uint64_t rawRingLayer = uint64_t(attnIdx) * QsaRawRingRows * 256u;
+  const uint64_t rawRing = qsaRawRing_.address + rawRingLayer;
+  const uint64_t rawTmp = qsaRawTmp_.address;
   const uint64_t pooledK = qsaPooledK_.address + uint64_t(attnIdx) * uint64_t(opt_.capacity / 4u) * 256u;
+  const bool rawUseTmp = T > MaxVerify;
 
   // 1. QKV+gate projection & indexer QK projection in parallel
   // For decode/verify, launch indexer.qk_proj BEFORE qwen4_linear's quant barrier to fill idle CUs!
@@ -1542,8 +1621,8 @@ void Model::qwen4_record_qsa_layer(const std::string &p, uint32_t attnIdx, uint6
               R("q"), kc, vc, batchMode ? R("qh") : 0ull,
               c.heads, c.kvHeads, pos0, opt_.capacity, c.rotaryDim, QW, c.eps, c.ropeTheta, rpBuf, 0, 0u};
   gpu_.dispatch(pipe_["attn_prep"], pp, c.heads + 2 * c.kvHeads, T);
-  QsaPrepPush qp{R("iqk"), addr(p + "indexer.q_norm"), R("iqr"), rawK,
-                 pos0, c.rotaryDim, 640u, c.eps, c.ropeTheta, rpBuf, 0, 0u};
+  QsaPrepPush qp{R("iqk"), addr(p + "indexer.q_norm"), R("iqr"), rawUseTmp ? rawTmp : rawRing,
+                 pos0, c.rotaryDim, 640u, c.eps, c.ropeTheta, rpBuf, 0, 0u, rawUseTmp ? 0u : 1u, 0u};
   gpu_.dispatch(pipe_["q4_qsa_prep"], qp, 5u, T);
   gpu_.barrier();
 
@@ -1551,10 +1630,19 @@ void Model::qwen4_record_qsa_layer(const std::string &p, uint32_t attnIdx, uint6
   const uint32_t prevPools = pos0 >> 2;
   const uint32_t newPools = (pos0 + T) >> 2;
   if (newPools > prevPools) {
-    QsaPoolPush pl{rawK, addr(p + "indexer.k_norm"), pooledK, prevPools, c.rotaryDim, c.eps, c.ropeTheta,
-                   rpBuf, 0, 0u};
+    QsaPoolPush pl{rawRing, addr(p + "indexer.k_norm"), pooledK, prevPools, c.rotaryDim, c.eps, c.ropeTheta,
+                   rpBuf, 0, 0u, rawUseTmp ? rawTmp : 0ull, rawUseTmp ? pos0 : 0u, 0u};
     gpu_.dispatch(pipe_["q4_qsa_pool"], pl, newPools - prevPools);
     gpu_.barrier();
+    if (rawUseTmp) {
+      for (uint32_t k = 0; k < 4u; ++k) {
+        const uint32_t srcRow = T - 4u + k;
+        const uint32_t pos = pos0 + srcRow;
+        gpu_.copy(qsaRawTmp_, uint64_t(srcRow) * 256u, qsaRawRing_,
+                  rawRingLayer + uint64_t(pos & (QsaRawRingRows - 1u)) * 256u, 256u);
+      }
+      gpu_.barrier();
+    }
   }
 
   // 4. Attention core: exact dense path when pos + 1 <= 2051, exact QSA top-512 sparse path beyond!
@@ -2558,14 +2646,14 @@ void Model::qwen4_layer_decode_batch(uint32_t i, const std::vector<BatchSlotRef>
     bool anyPool = false;
     for (uint32_t b = 0; b < Tn; ++b) {
       const uint64_t kc = refs[b].kvAddr + uint64_t(attnIdx) * 2 * kvBytes, vc = kc + kvBytes;
-      const uint64_t rawK = refs[b].rawKAddr + uint64_t(attnIdx) * uint64_t(opt_.capacity) * 256u;
+      const uint64_t rawRing = refs[b].rawRingAddr + uint64_t(attnIdx) * QsaRawRingRows * 256u;
       PrepPush pp{R("big") + uint64_t(b) * QW * 4u, addr(p + "attention.query_norm"), addr(p + "attention.key_norm"),
                   R("q") + uint64_t(b) * c.heads * 256u * 4u, kc, vc, 0ull,
                   c.heads, c.kvHeads, refs[b].pos, opt_.capacity, c.rotaryDim, QW, c.eps, c.ropeTheta, refs[b].rpBuf, 0, 0u};
       gpu_.dispatch(pipe_["attn_prep"], pp, c.heads + 2 * c.kvHeads, 1u);
       QsaPrepPush qp{R("iqk") + uint64_t(b) * 640u * 4u, addr(p + "indexer.q_norm"),
-                     R("iqr") + uint64_t(b) * 4u * 128u * 2u, rawK,
-                     refs[b].pos, c.rotaryDim, 640u, c.eps, c.ropeTheta, refs[b].rpBuf, 0, 0u};
+                     R("iqr") + uint64_t(b) * 4u * 128u * 2u, rawRing,
+                     refs[b].pos, c.rotaryDim, 640u, c.eps, c.ropeTheta, refs[b].rpBuf, 0, 0u, 1u, 0u};
       gpu_.dispatch(pipe_["q4_qsa_prep"], qp, 5u, 1u);
       if (((refs[b].pos + 1u) >> 2u) > (refs[b].pos >> 2u)) anyPool = true;
       if (specB > 0u && ((b + 1u) % specB == 0u) && (b + 1u < Tn)) gpu_.barrier();
@@ -2576,10 +2664,10 @@ void Model::qwen4_layer_decode_batch(uint32_t i, const std::vector<BatchSlotRef>
         const uint32_t prevPools = refs[b].pos >> 2u;
         const uint32_t newPools = (refs[b].pos + 1u) >> 2u;
         if (newPools > prevPools) {
-          const uint64_t rawK = refs[b].rawKAddr + uint64_t(attnIdx) * uint64_t(opt_.capacity) * 256u;
+          const uint64_t rawRing = refs[b].rawRingAddr + uint64_t(attnIdx) * QsaRawRingRows * 256u;
           const uint64_t pooledK = refs[b].pooledKAddr + uint64_t(attnIdx) * uint64_t(opt_.capacity / 4u) * 256u;
-          QsaPoolPush pl{rawK, addr(p + "indexer.k_norm"), pooledK, prevPools, c.rotaryDim, c.eps, c.ropeTheta,
-                         refs[b].rpBuf, 0, 0u};
+          QsaPoolPush pl{rawRing, addr(p + "indexer.k_norm"), pooledK, prevPools, c.rotaryDim, c.eps, c.ropeTheta,
+                         refs[b].rpBuf, 0, 0u, 0ull, 0u, 0u};
           gpu_.dispatch(pipe_["q4_qsa_pool"], pl, newPools - prevPools);
         }
         if (specB > 0u && ((b + 1u) % specB == 0u) && (b + 1u < Tn)) gpu_.barrier();
@@ -2778,28 +2866,22 @@ void Model::qwen4_alloc_active_slot(ActiveSlot &as, uint32_t idx) {
     as.kvCommitted = opt_.capacity;
   }
 
-  const uint64_t rawSliceStride = uint64_t(opt_.capacity) * 256u;
+  as.qsaRawRing = gpu_.alloc(uint64_t(qsaLayers_) * QsaRawRingRows * 256u, "active slot qsa raw ring");
+  if (useKvBlocks_) as.kvBlocks.assign(opt_.capacity / KvBlockTokens, 0);
   const uint64_t poolSliceStride = uint64_t(opt_.capacity / 4u) * 256u;
-  const uint64_t rawTotal = uint64_t(qsaLayers_) * rawSliceStride;
   const uint64_t poolTotal = uint64_t(qsaLayers_) * poolSliceStride;
   if (gpu_.info().sparseBuffer && !std::getenv("ENGINE_EAGER_KV")) {
-    vk::Buffer spR = gpu_.alloc_sparse(rawTotal, "active slot qsa rawK");
     vk::Buffer spP = gpu_.alloc_sparse(poolTotal, "active slot qsa pooledK");
-    if (spR.sparseAlign > 0 && spP.sparseAlign > 0 &&
-        (rawSliceStride % spR.sparseAlign) == 0 && (uint64_t(1024) * 256u % spR.sparseAlign) == 0 &&
-        (poolSliceStride % spP.sparseAlign) == 0 && (uint64_t(256) * 256u % spP.sparseAlign) == 0) {
-      as.qsaRawK = std::move(spR);
+    if (spP.sparseAlign > 0 && (poolSliceStride % spP.sparseAlign) == 0 &&
+        (uint64_t(256) * 256u % spP.sparseAlign) == 0) {
       as.qsaPooledK = std::move(spP);
       as.qsaCommitted = 0;
     } else {
-      gpu_.free(spR);
       gpu_.free(spP);
-      as.qsaRawK = gpu_.alloc(rawTotal, "active slot qsa rawK");
       as.qsaPooledK = gpu_.alloc(poolTotal, "active slot qsa pooledK");
       as.qsaCommitted = opt_.capacity;
     }
   } else {
-    as.qsaRawK = gpu_.alloc(rawTotal, "active slot qsa rawK");
     as.qsaPooledK = gpu_.alloc(poolTotal, "active slot qsa pooledK");
     as.qsaCommitted = opt_.capacity;
   }
@@ -2811,15 +2893,40 @@ void Model::qwen4_alloc_active_slot(ActiveSlot &as, uint32_t idx) {
                idx, double(as.state.size) / (1024.0 * 1024.0), int(as.kv.sparse));
 }
 
+void Model::qwen4_ensure_slot_blocks(ActiveSlot &as, uint32_t needPositions) {
+  if (!useKvBlocks_ || needPositions == 0) return;
+  const uint32_t maxBlocks = opt_.capacity / KvBlockTokens;
+  if (as.kvBlocks.size() < maxBlocks) as.kvBlocks.resize(maxBlocks, 0);
+  uint32_t needBlocks = (needPositions + KvBlockTokens - 1u) / KvBlockTokens;
+  if (needBlocks > maxBlocks) throw sq::Error("qwen4 slot block capacity exceeded");
+  const uint64_t kvSliceStride = uint64_t(opt_.capacity) * kvElemBytes_;
+  const uint64_t poolSliceStride = uint64_t(opt_.capacity / 4u) * 256u;
+  for (uint32_t b = 0; b < needBlocks; ++b) {
+    if (as.kvBlocks[b]) continue;
+    uint32_t id = gpu_.alloc_sparse_block(as.kv, kvBlockBytes_, "kv block slot");
+    gpu_.bind_sparse_block(as.kv, id, kv_slice_count(), kvSliceStride,
+                           uint64_t(b) * uint64_t(KvBlockTokens) * kvElemBytes_,
+                           kvBlockSliceBytes_, 0, true, false, "kv block slot");
+    gpu_.bind_sparse_block(as.qsaPooledK, id, qsaLayers_, poolSliceStride,
+                           uint64_t(b) * qsaBlockSliceBytes_, qsaBlockSliceBytes_,
+                           uint64_t(kv_slice_count()) * kvBlockSliceBytes_, true, false,
+                           "qsa block slot");
+    as.kvBlocks[b] = id;
+  }
+  as.kvCommitted = needBlocks * KvBlockTokens;
+  as.qsaCommitted = needBlocks * KvBlockTokens;
+}
+
 void Model::qwen4_ensure_slot_kv(ActiveSlot &as, uint32_t needPositions) {
-  if (as.qsaRawK.sparse && needPositions > as.qsaCommitted) {
+  if (useKvBlocks_) {
+    qwen4_ensure_slot_blocks(as, needPositions);
+    return;
+  }
+  if (as.qsaPooledK.sparse && needPositions > as.qsaCommitted) {
     uint32_t target = ((needPositions + 1023u) / 1024u) * 1024u;
     if (target > opt_.capacity) target = opt_.capacity;
     if (target > as.qsaCommitted) {
-      const uint64_t rawStride = uint64_t(opt_.capacity) * 256u;
       const uint64_t poolStride = uint64_t(opt_.capacity / 4u) * 256u;
-      gpu_.bind_sparse_slices(as.qsaRawK, qsaLayers_, rawStride,
-                              uint64_t(as.qsaCommitted) * 256u, uint64_t(target) * 256u, "slot qsa raw");
       gpu_.bind_sparse_slices(as.qsaPooledK, qsaLayers_, poolStride,
                               uint64_t(as.qsaCommitted / 4u) * 256u, uint64_t(target / 4u) * 256u, "slot qsa pool");
       as.qsaCommitted = target;
@@ -2841,7 +2948,7 @@ void Model::qwen4_ensure_slot_kv(ActiveSlot &as, uint32_t needPositions) {
 void Model::release_idle_slots() {
   if (!isQwen4_) return;
   // Free parked concurrent-slot buffers (state + sparse KV/QSA commitments).
-  // The current live slot lives in state_/kv_/qsaRawK_/qsaPooledK_, not here;
+  // The current live slot lives in state_/kv_/qsaRawRing_/qsaPooledK_, not here;
   // activeSlots_ entries with allocated=true are inactive parked slots.
   for (uint32_t s = 0; s < activeSlots_.size(); ++s) {
     if (s == activeSlotIdx_) continue;
@@ -2849,8 +2956,9 @@ void Model::release_idle_slots() {
     if (!as.allocated) continue;
     gpu_.free(as.state);
     gpu_.free(as.kv);
-    gpu_.free(as.qsaRawK);
+    gpu_.free(as.qsaRawRing);
     gpu_.free(as.qsaPooledK);
+    qwen4_release_block_table(as.kvBlocks);
     as = ActiveSlot{};
   }
 }
@@ -2865,8 +2973,9 @@ bool Model::select_slot(uint32_t b) {
   // Park live into cur slot struct (O(1) pointer move, 0 GPU bytes copied!)
   cur.state = std::move(state_);
   cur.kv = std::move(kv_);
-  cur.qsaRawK = std::move(qsaRawK_);
+  cur.qsaRawRing = std::move(qsaRawRing_);
   cur.qsaPooledK = std::move(qsaPooledK_);
+  cur.kvBlocks = std::move(liveKvBlocks_);
   cur.kvCommitted = kvCommitted_;
   cur.qsaCommitted = qsaCommitted_;
   cur.pos = pos_;
@@ -2878,8 +2987,9 @@ bool Model::select_slot(uint32_t b) {
   // Move nxt into live
   state_ = std::move(nxt.state);
   kv_ = std::move(nxt.kv);
-  qsaRawK_ = std::move(nxt.qsaRawK);
+  qsaRawRing_ = std::move(nxt.qsaRawRing);
   qsaPooledK_ = std::move(nxt.qsaPooledK);
+  liveKvBlocks_ = std::move(nxt.kvBlocks);
   kvCommitted_ = nxt.kvCommitted;
   qsaCommitted_ = nxt.qsaCommitted;
   pos_ = nxt.pos;
@@ -2905,14 +3015,14 @@ bool Model::qwen4_decode_batch(const std::vector<int32_t> &slots, const std::vec
     if (s < 0 || uint32_t(s) == activeSlotIdx_) {
       if (pos_ + 1 > opt_.capacity) return false;
       ensure_kv(pos_ + 1);
-      refs[b] = {-1, state_.address, kv_.address, qsaRawK_.address, qsaPooledK_.address, pos_,
+      refs[b] = {-1, state_.address, kv_.address, qsaRawRing_.address, qsaPooledK_.address, pos_,
                  mropeActive_ ? ropePosBuf_.address : 0ull, pleTokenRing_};
     } else {
       if (uint32_t(s) >= activeSlots_.size() || !activeSlots_[s].allocated) return false;
       auto &as = activeSlots_[s];
       if (as.pos + 1 > opt_.capacity) return false;
       qwen4_ensure_slot_kv(as, as.pos + 1);
-      refs[b] = {s, as.state.address, as.kv.address, as.qsaRawK.address, as.qsaPooledK.address,
+      refs[b] = {s, as.state.address, as.kv.address, as.qsaRawRing.address, as.qsaPooledK.address,
                  as.pos, 0ull, as.pleTokenRing};
     }
   }
@@ -3091,14 +3201,14 @@ bool Model::qwen4_decode_batch_spec(const std::vector<int32_t> &slots, const std
     if (s < 0 || uint32_t(s) == activeSlotIdx_) {
       if (pos_ + 2 > opt_.capacity) return false;
       ensure_kv(pos_ + 2);
-      stA = state_.address; kvA = kv_.address; rawA = qsaRawK_.address; poolA = qsaPooledK_.address;
+      stA = state_.address; kvA = kv_.address; rawA = qsaRawRing_.address; poolA = qsaPooledK_.address;
       p0 = pos_; rpB = mropeActive_ ? ropePosBuf_.address : 0ull; pr = pleTokenRing_;
     } else {
       if (uint32_t(s) >= activeSlots_.size() || !activeSlots_[s].allocated) return false;
       auto &as = activeSlots_[s];
       if (as.pos + 2 > opt_.capacity) return false;
       qwen4_ensure_slot_kv(as, as.pos + 2);
-      stA = as.state.address; kvA = as.kv.address; rawA = as.qsaRawK.address; poolA = as.qsaPooledK.address;
+      stA = as.state.address; kvA = as.kv.address; rawA = as.qsaRawRing.address; poolA = as.qsaPooledK.address;
       p0 = as.pos; rpB = 0ull; pr = as.pleTokenRing;
     }
     ring0[b] = {pr[0], pr[1]};
@@ -3243,14 +3353,14 @@ bool Model::qwen4_decode_batch_spec_k(const std::vector<int32_t> &slots, const s
     if (s < 0 || uint32_t(s) == activeSlotIdx_) {
       if (pos_ + S > opt_.capacity) return false;
       ensure_kv(pos_ + S);
-      liveSt = state_.address; kvA = kv_.address; rawA = qsaRawK_.address; poolA = qsaPooledK_.address;
+      liveSt = state_.address; kvA = kv_.address; rawA = qsaRawRing_.address; poolA = qsaPooledK_.address;
       p0 = pos_; rpB = mropeActive_ ? ropePosBuf_.address : 0ull; pr = pleTokenRing_;
     } else {
       if (uint32_t(s) >= activeSlots_.size() || !activeSlots_[s].allocated) return false;
       auto &as = activeSlots_[s];
       if (as.pos + S > opt_.capacity) return false;
       qwen4_ensure_slot_kv(as, as.pos + S);
-      liveSt = as.state.address; kvA = as.kv.address; rawA = as.qsaRawK.address; poolA = as.qsaPooledK.address;
+      liveSt = as.state.address; kvA = as.kv.address; rawA = as.qsaRawRing.address; poolA = as.qsaPooledK.address;
       p0 = as.pos; rpB = 0ull; pr = as.pleTokenRing;
     }
     int32_t r0 = pr[0], r1 = pr[1];
@@ -3501,25 +3611,37 @@ void Model::qwen4_mtp_kv(uint64_t embAddr, uint64_t hidAddr, uint32_t T, uint32_
 
   const uint64_t kvBytes = uint64_t(c.kvHeads) * opt_.capacity * kv_row_bytes();
   const uint64_t kc = kv_.address + uint64_t(mtpKvLayer_) * 2 * kvBytes, vc = kc + kvBytes;
-  const uint64_t rawK = qsaRawK_.address + uint64_t(mtpKvLayer_) * uint64_t(opt_.capacity) * 256u;
+  const uint64_t rawRingLayer = uint64_t(mtpKvLayer_) * QsaRawRingRows * 256u;
+  const uint64_t rawRing = qsaRawRing_.address + rawRingLayer;
+  const uint64_t rawTmp = qsaRawTmp_.address;
   const uint64_t pooledK = qsaPooledK_.address + uint64_t(mtpKvLayer_) * uint64_t(opt_.capacity / 4u) * 256u;
   const uint64_t rpBuf = mropeActive_ ? ropePosBuf_.address : 0ull;
+  const bool rawUseTmp = T > MaxVerify;
   PrepPush pp{R("big"), addr("mtp.layers.0.attention.query_norm"), addr("mtp.layers.0.attention.key_norm"),
               R("q"), kc, vc, 0ull, c.heads, c.kvHeads, mtpPos0, opt_.capacity, c.rotaryDim, QW, c.eps, c.ropeTheta,
               rpBuf, 0, 0u};
   gpu_.dispatch(pipe_["attn_prep"], pp, c.heads + 2 * c.kvHeads, T);
-  QsaPrepPush qp{R("iqk"), addr("mtp.layers.0.indexer.q_norm"), R("iqr"), rawK,
-                 mtpPos0, c.rotaryDim, 640u, c.eps, c.ropeTheta, rpBuf, 0, 0u};
+  QsaPrepPush qp{R("iqk"), addr("mtp.layers.0.indexer.q_norm"), R("iqr"), rawUseTmp ? rawTmp : rawRing,
+                 mtpPos0, c.rotaryDim, 640u, c.eps, c.ropeTheta, rpBuf, 0, 0u, rawUseTmp ? 0u : 1u, 0u};
   gpu_.dispatch(pipe_["q4_qsa_prep"], qp, 5u, T);
   gpu_.barrier();
 
   const uint32_t prevPools = mtpPos0 >> 2;
   const uint32_t newPools = (mtpPos0 + T) >> 2;
   if (newPools > prevPools) {
-    QsaPoolPush pl{rawK, addr("mtp.layers.0.indexer.k_norm"), pooledK, prevPools, c.rotaryDim, c.eps, c.ropeTheta,
-                   rpBuf, 0, 0u};
+    QsaPoolPush pl{rawRing, addr("mtp.layers.0.indexer.k_norm"), pooledK, prevPools, c.rotaryDim, c.eps, c.ropeTheta,
+                   rpBuf, 0, 0u, rawUseTmp ? rawTmp : 0ull, rawUseTmp ? mtpPos0 : 0u, 0u};
     gpu_.dispatch(pipe_["q4_qsa_pool"], pl, newPools - prevPools);
     gpu_.barrier();
+    if (rawUseTmp) {
+      for (uint32_t k = 0; k < 4u; ++k) {
+        const uint32_t srcRow = T - 4u + k;
+        const uint32_t pos = mtpPos0 + srcRow;
+        gpu_.copy(qsaRawTmp_, uint64_t(srcRow) * 256u, qsaRawRing_,
+                  rawRingLayer + uint64_t(pos & (QsaRawRingRows - 1u)) * 256u, 256u);
+      }
+      gpu_.barrier();
+    }
   }
 }
 

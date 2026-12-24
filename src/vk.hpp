@@ -86,6 +86,33 @@ public:
   Buffer alloc_sparse(std::size_t virtualBytes, const char *what);
   void bind_sparse_slices(Buffer &b, uint32_t nSlices, uint64_t sliceStride,
                           uint64_t oldOff, uint64_t newOff, const char *what);
+  // Shared sparse blocks (RADV sparse aliasing): one physical slab can be
+  // bound into multiple sparse buffers/ranges, with refcounted ownership.
+  uint32_t alloc_sparse_block(const Buffer &prototype, uint64_t bytes, const char *what);
+  void retain_sparse_block(uint32_t id);
+  void release_sparse_block(uint32_t id);
+  void bind_sparse_block(Buffer &b, uint32_t id, uint32_t nSlices, uint64_t sliceStride,
+                         uint64_t sliceOffset, uint64_t sliceBytes, uint64_t memOffset,
+                         bool zero, bool replace, const char *what);
+  void unbind_sparse_block(Buffer &b, uint32_t nSlices, uint64_t sliceStride,
+                           uint64_t sliceOffset, uint64_t sliceBytes, const char *what);
+  uint64_t sparse_block_bytes() const { return blockSlabBytes_; }
+  uint32_t sparse_block_count() const { return blockSlabCount_; }
+  uint64_t sparse_block_shared_bytes() const {
+    uint64_t t = 0;
+    for (auto &s : blockSlabs_) if (s.memory && s.refs > 1) t += s.bytes;
+    return t;
+  }
+  uint64_t sparse_block_private_bytes() const {
+    uint64_t t = 0;
+    for (auto &s : blockSlabs_) if (s.memory && s.refs == 1) t += s.bytes;
+    return t;
+  }
+  uint32_t sparse_block_shared_count() const {
+    uint32_t n = 0;
+    for (auto &s : blockSlabs_) if (s.memory && s.refs > 1) n++;
+    return n;
+  }
   void free(Buffer &b);
   uint64_t allocated() const { return allocated_; }
   uint64_t allocatedDevice() const { return allocatedDevice_; }
@@ -197,6 +224,16 @@ private:
   uint64_t allocated_ = 0;
   uint64_t allocatedDevice_ = 0, allocatedHost_ = 0;
   Info info_;
+  struct BlockSlab {
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    uint64_t bytes = 0;
+    uint32_t refs = 0;
+    bool devLocal = false;
+  };
+  std::vector<BlockSlab> blockSlabs_;
+  std::vector<uint32_t> freeBlockIds_;
+  uint64_t blockSlabBytes_ = 0;
+  uint32_t blockSlabCount_ = 0;
   VkPipelineCache pipeCache_ = VK_NULL_HANDLE;
   std::filesystem::path pipeCachePath_;
   std::size_t pipeCacheInitSize_ = 0;

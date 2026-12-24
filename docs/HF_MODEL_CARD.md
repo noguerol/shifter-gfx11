@@ -56,9 +56,9 @@ Overlays are optional for running other compatible EXL3 checkpoints, but the pub
 | Cold prefill — 4K / 16K / 32K | **960 / 1,060 / 1,059 tok/s** |
 | Multi-slot aggregate — B=2 / 3 / 4 | **64.5 / 82.5 / 88.7 tok/s** |
 | MMLU-300 / GSM8K-100 / agentic | **78.0% (234/300) / 96.0% (96/100) / 22/22** |
-| Engine resident / KV+QSA at 256K | **14.03 GiB / up to 2.41 GiB** |
+| Engine resident / KV+QSA at 256K | **14.03 GiB / up to 1.72 GiB** (7,040 B/token; shared blocks) |
 | Long context | **7/7 needles at 32K–128K and 260K + multi-hop** |
-| Profiles | 32 GB: **1×256K, 2×128K, 4×64K**; 24 GB cap-sim: **1×128K, 2×64K** |
+| Profiles | 32 GB: **1×256K, 2×128K, 4×64K, 4×70K, 4×128K**; 24 GB cap-sim: **1×128K, 2×64K, 1×256K, 2×128K** |
 
 Small quality sample; 95% CIs overlap stock `shifter-780m` and `llama.cpp`. Full methodology/charts: [`docs/BENCHMARKS.md`](https://github.com/noguerol/shifter-gfx11/blob/main/docs/BENCHMARKS.md).
 
@@ -102,9 +102,9 @@ export HX_MEM_RESERVE_MIB=512 HX_HEAD_CASCADE=0
   --compaction bg_mask --report-effective-usage
 ```
 
-- **24 GB:** `--capacity 131072` + `HX_MEM_BUDGET_MIB=17920` (`1×128K` / `2×64K`).
+- **24 GB:** `--capacity 262144` + `HX_MEM_BUDGET_MIB=17920`; verified **1×256K**, **2×128K**, **1×128K**, **2×64K** (cap-sim on 32 GB).
 - **16 GB:** not supported; NVMe expert offload not wired into the runtime.
-- **32 GB:** `1×256K`, `2×128K`, `4×64K` verified.
+- **32 GB:** `1×256K`, `2×128K`, `4×64K`, `4×70K`, `4×128K` verified.
 - Full runtime/quick-start/limits: [`README.md`](https://github.com/noguerol/shifter-gfx11#readme) · [`docs/SUPPORT.md`](https://github.com/noguerol/shifter-gfx11/blob/main/docs/SUPPORT.md).
 
 ## Provenance / license

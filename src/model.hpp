@@ -70,6 +70,18 @@ public:
   const vk::Info &gpu_info() const { return gpu_.info(); }
   vk::MemoryStats gpu_memory() const { return gpu_.memory_stats(); }
   uint64_t kv_qsa_committed_bytes() const;
+  uint64_t kv_shared_prefix_bytes() const {
+    return (isQwen4_ && useKvBlocks_) ? gpu_.sparse_block_shared_bytes() : 0;
+  }
+  uint64_t kv_private_suffix_bytes() const {
+    return (isQwen4_ && useKvBlocks_) ? gpu_.sparse_block_private_bytes() : 0;
+  }
+  uint32_t kv_blocks_total() const {
+    return (isQwen4_ && useKvBlocks_) ? gpu_.sparse_block_count() : 0;
+  }
+  uint32_t kv_blocks_shared() const {
+    return (isQwen4_ && useKvBlocks_) ? gpu_.sparse_block_shared_count() : 0;
+  }
   uint64_t snapshot_bytes_per_token() const;
   uint64_t snapshot_state_bytes() const { return state_.size; }
   uint64_t snapshot_bytes() const;
@@ -111,6 +123,12 @@ public:
   // snapshots GDN state, runs all tokens in one GPU submission, returns all T
   // full-vocab logit vectors without advancing pos_. Follow with verify_commit.
   static constexpr uint32_t MaxVerify = 8;
+  // QSA rawK is transient: only the last 4-token pools are needed for
+  // qwen4_qsa_pool. Keep a small per-layer ring (size covers MaxVerify + the
+  // up to 3 prior rows) instead of QSA rawK over the full capacity.
+  static constexpr uint32_t QsaRawRingRows = 16;
+  // Shared KV/QSA sparse block size (page-aligned for sparse aliasing).
+  static constexpr uint32_t KvBlockTokens = 4096;
   // Max (split * token) row-slots of the 258-float attention partial buffer.
   // Covers FA split-K (fa_splits is bounded by this), dense verify, and
   // QSA verify chunks = T*(qsaTop/32)+1 (max 8*8*129=1032 <= 1280).
@@ -250,6 +268,9 @@ private:
   void qwen4_alloc_batch();
   void qwen4_reset();
   void qwen4_ensure_qsa(uint32_t needPositions);
+  void qwen4_release_block_table(std::vector<uint32_t> &table);
+  void qwen4_release_live_blocks();
+  void qwen4_ensure_live_blocks(uint32_t needPositions);
   void qwen4_hc_mix(const std::string &prefix, bool hasInject, uint64_t xn, uint32_t T,
                     uint64_t curOut, uint64_t injOut, bool batchMode, bool verifyMode,
                     bool a8Ready = true, bool outFp16 = false);
@@ -270,7 +291,7 @@ private:
     int32_t snap = -1;
     uint64_t stateAddr = 0;
     uint64_t kvAddr = 0;
-    uint64_t rawKAddr = 0;
+    uint64_t rawRingAddr = 0;
     uint64_t pooledKAddr = 0;
     uint32_t pos = 0;
     uint64_t rpBuf = 0;
@@ -357,12 +378,16 @@ private:
   std::filesystem::path visionMmproj_, visionSpvDir_;
   bool isInkling_ = false;
   bool isQwen4_ = false;
+  bool useKvBlocks_ = false;
+  uint32_t kvBlockSliceBytes_ = 0, qsaBlockSliceBytes_ = 0, kvBlockBytes_ = 0;
+  std::vector<uint32_t> liveKvBlocks_;
   uint32_t inkSlots_ = 0;
   uint32_t qsaLayers_ = 0;
   uint64_t pleRingOff_ = 0;
   int32_t pleTokenRing_[2] = {-1, -1};
   int32_t mtpPleRing_[2] = {-1, -1};
-  vk::Buffer qsaRawK_, qsaPooledK_, specPleNorm_, ropePosBuf_;
+  vk::Buffer qsaRawRing_, qsaRawTmp_, qsaPooledK_, specPleNorm_, ropePosBuf_;
+  vk::Buffer kvBlockScratch_, qsaBlockScratch_;
   bool mropeActive_ = false;
   int32_t ropeDelta_ = 0;
   std::vector<std::array<uint32_t, 4>> ropeCoords_;
@@ -396,8 +421,11 @@ private:
     vk::Buffer state;
     vk::Buffer kv;
     vk::Buffer dsparkKv;
-    vk::Buffer qsaRawK;
+    vk::Buffer qsaRawRing;
     vk::Buffer qsaPooledK;
+    std::vector<uint32_t> kvBlocks;
+    uint32_t partialRows = 0, partialPools = 0;
+    bool blockSnapshot = false;
     uint32_t pos = 0;
     int32_t parentSlot = -1; // F3 CoW: [0, prefixPos) shared with parentSlot
     uint32_t prefixPos = 0;
@@ -412,7 +440,8 @@ private:
   };
   std::vector<Snapshot> snapshots_;
   struct ActiveSlot {
-    vk::Buffer state, kv, qsaRawK, qsaPooledK;
+    vk::Buffer state, kv, qsaRawRing, qsaPooledK;
+    std::vector<uint32_t> kvBlocks;
     uint32_t kvCommitted = 0, qsaCommitted = 0, pos = 0;
     int32_t pleTokenRing[2] = {-1, -1};
     bool mropeActive = false;
@@ -423,6 +452,9 @@ private:
   uint32_t activeSlotIdx_ = 0;
   void qwen4_alloc_active_slot(ActiveSlot &as, uint32_t idx);
   void qwen4_ensure_slot_kv(ActiveSlot &as, uint32_t needPositions);
+  void qwen4_ensure_slot_blocks(ActiveSlot &as, uint32_t needPositions);
+  bool save_block_snapshot(uint32_t slot, const std::filesystem::path &path);
+  bool load_block_snapshot(uint32_t slot, const std::filesystem::path &path);
  public:
   std::vector<float> lastMixer_; // layer_once: attention/GDN output
  private:

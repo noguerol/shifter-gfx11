@@ -837,6 +837,17 @@ class Engine:
         self.active = {}
         self.prompt_snapshot = None
         self.fg_saved_tokens = None
+        if release_slots:
+            # Shared sparse blocks live in active slots: for a single long
+            # request release idle slots proactively so old long contexts do
+            # not consume the physical block budget of the new prompt. Pins
+            # and parked sessions live in snapshots and are unaffected.
+            mm = self.call(op="mem_info")
+            if int(mm.get("blocks_total", 0) or 0) > 0:
+                for s in list(getattr(self, "_mb_slot_cache", {})):
+                    if s != keep_slot:
+                        self._mb_drop_cache(s)
+                self.call(op="release_idle_slots")
         if not LONG_FREE_SNAPSHOTS:
             self._ensure_prompt_memory(n_tokens)
             return

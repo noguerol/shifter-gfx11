@@ -215,6 +215,16 @@ class MemoryGuardTest(unittest.TestCase):
         self.assertIn(0, e._mb_slot_cache)
         self.assertNotIn({"op": "release_idle_slots"}, e.calls)
 
+    def test_prepare_long_releases_idle_slots_with_block_store(self):
+        e = MemEngine(mem(blocks_total=4, shared_prefix_bytes=4 * 28835840))
+        e._mb_slot_cache = {0: {"prefix": [1] * 50000, "pos": 50000, "last_used": 1.0},
+                            1: {"prefix": [2] * 50000, "pos": 50000, "last_used": 2.0}}
+        with mock.patch.object(serve, "_mem_available_mib", return_value=8192.0):
+            e._prepare_long_prompt_memory(70000, release_slots=True, keep_slot=0)
+        self.assertIn({"op": "release_idle_slots"}, e.calls)
+        self.assertIn(0, e._mb_slot_cache)
+        self.assertNotIn(1, e._mb_slot_cache)
+
     def test_evict_one_long_cache_drops_lru_session_keeps_pin(self):
         e = MemEngine()
         e.sessions = {0: {"tokens": [1] * 60000, "last_used": 1.0},

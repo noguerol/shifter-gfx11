@@ -14,8 +14,8 @@ Generic runtime/serving changes go upstream as small focused PRs; the calibrated
 ## What this fork adds vs `shifter-780m`
 
 - **Calibrated model stack:** hybrid EXL3 checkpoint `qwen4-e1-smooth12` (12 MoE layers at `2.5 bpw`, 28 at `3.0 bpw`), `LUT3-G64` dense decode copies, distilled `E5-6K` top-6/z8 routers, re-distilled `mtp3-e6-balanced` drafter. Overlays are optional.
-- **Long context / low RAM:** sparse paged `Q4` KV/QSA (`ENGINE_KV_Q4=1`), `262144` configured positions, `14.03 GiB` resident at default `chunk=2048`; live Vulkan heap/host admission, clean HTTP 503 when over budget.
-- **Prefix reuse:** shared system/tool prefixes via pinned snapshots; long multi-batch slots park state-only prefix snapshots and resume incrementally (`HX_MB_KEEP_SLOTS=1`); long sessions park in GPU snapshots up to `--session-max-tokens` / `HX_SESSION_MAX_TOKENS` (default `131072`, LRU).
+- **Long context / low RAM:** sparse paged `Q4` KV/QSA (`ENGINE_KV_Q4=1`), block-shared 4096-token cache (**7,040 B/token**, 256K ≈ **1.72 GiB**), `262144` configured positions, `14.03 GiB` resident at default `chunk=2048`; live Vulkan heap/host admission, clean HTTP 503 when over budget.
+- **Prefix reuse:** shared system/tool prefixes via pinned snapshots backed by shared KV/QSA blocks (no full copy); disk snapshots V2 (`SHFTKVK2`); long multi-batch slots park state-only prefix snapshots and resume incrementally (`HX_MB_KEEP_SLOTS=1`); long sessions park in GPU snapshots up to `--session-max-tokens` / `HX_SESSION_MAX_TOKENS` (default `131072`, LRU).
 - **Multi-slot agentic serving:** continuous batching, shared weights, speculative batch verify (`HX_BATCH_SPEC=1`), suffix lookup (`HX_LOOKUP=1`), prefix/session cache isolation, compaction (`--compaction bg_mask`).
 - **Other runtime tuning:** `layersPerSubmit=4`, bounded attention scratch, AVX-512 sampler, QSA top-128 pruning, INT4 HC up path, on-demand INT8 vision, suffix lookup.
 - **Correctness:** per-slot state isolation (`pleTokenRing_`, `iqr` stride), single-slot/multi-batch cache invalidation, regression/eval suites.
@@ -24,7 +24,7 @@ Generic runtime/serving changes go upstream as small focused PRs; the calibrated
 
 - **Best numbers need this fork + calibrated checkpoint/overlays.** Any compatible Qwen4 EXL3 checkpoint (`2/2.5/3/4 bpw`) and upstream Shifter GGUF (`SHI4`/`SQ4`/`SQ6`) still run; generic `llama.cpp` GGUF formats do not.
 - **Minimum practical RAM: 24 GB.** 16 GB and NVMe expert offload are not wired into the runtime (Tier-2 benchmark only).
-- **24 GB is cap-simulated on 32 GB** (`1×128K` / `2×64K`, `HX_MEM_BUDGET_MIB=17920`); real 24 GB hardware pending.
+- **24 GB is cap-simulated on 32 GB** (`HX_MEM_BUDGET_MIB=17920`): verified **1×256K**, **2×128K**, **1×128K** and **2×64K**; real 24 GB hardware pending.
 - **Quality evidence is small:** MMLU-300 + GSM8K-100 + 22-case agentic smoke; parity within noise, not a broad quality claim.
 - **Not a generic APU benchmark:** other GPUs/APUs pending; only `gfx1150` verified.
 - **Native EXL3 + custom overlays** require this runtime; standard ExLlamaV3 will not use LUT3/routers/KV-Q4 paths.
@@ -38,9 +38,10 @@ Generic runtime/serving changes go upstream as small focused PRs; the calibrated
 | Multi-slot aggregate decode — B=2 / 3 / 4 | **64.5 / 82.5 / 88.7 tok/s** (per-slot 32.3 / 27.5 / 22.2) |
 | Multi-slot speculative verify @100% acceptance | **102.3–108.6 tok/s** — conditional, not expected throughput |
 | Quality — MMLU-300 / GSM8K-100 / agentic | **78.0% (234/300) / 96.0% (96/100) / 22/22** |
-| Resident engine / KV+QSA at 256K | **14.03 GiB / up to 2.41 GiB** (20.67 GiB device-local heap) |
+| Resident engine / KV+QSA at 256K | **14.03 GiB / up to 1.72 GiB** (7,040 B/token; 20.67 GiB device-local heap) |
 | Long context | **7/7 needles at 32K–128K and 260K + multi-hop** |
-| Long-context profiles | 32 GB: **1×256K, 2×128K, 4×64K**; 24 GB cap-sim: **1×128K, 2×64K** |
+| Shared prefix / resume | Full KV/QSA blocks shared via refcount; disk pin load **0.03 s**, restored prompt **0.56 s** |
+| Long-context profiles | 32 GB: **1×256K, 2×128K, 4×64K, 4×70K, 4×128K**; 24 GB cap-sim: **1×128K, 2×64K, 1×256K, 2×128K** |
 
 Baselines (`shifter-780m` stock, `llama.cpp` b13327) and full methodology/charts: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) · [`docs/charts/`](docs/charts/).
 
@@ -87,7 +88,7 @@ export HX_MULTI_BATCH=1 HX_BATCH_SPEC=1
 export HX_MULTI_BATCH_LONG=1 HX_MB_KEEP_SLOTS=1 HX_SESSION_MAX_TOKENS=131072
 export HX_MEM_RESERVE_MIB=512
 export HX_HEAD_CASCADE=0        # required: =1 corrupts paths/XML
-# 24 GB profile: export HX_MEM_BUDGET_MIB=17920 and use --capacity 131072
+# 24 GB profile: export HX_MEM_BUDGET_MIB=17920 (verified 1×256K and 2×128K with --capacity 262144)
 
 .venv/bin/python serve.py \
   --model /path/to/qwen4-e1-smooth12 \
@@ -112,6 +113,16 @@ docker run --rm --init -p 8000:8000 --device /dev/dri \
   -v "$PWD/models:/app/models" -v shifter-cache:/root/.cache/shifter-780m \
   shifter-gfx11 --model models/qwen4-e1-smooth12 --capacity 262144
 ```
+
+## Changelog
+
+### v0.2.0 — 2026-12-24
+
+- **More context with the same RAM:** 256K of KV/QSA cache now takes **1.72 GiB** instead of 2.41 GiB (7,040 B/token), because transient indexer data no longer stays in memory.
+- **Shared long prompts:** system/tool prefix blocks are shared between long slots instead of duplicated; GPU and disk snapshots load in ~0.03 s and a resumed request in ~0.56 s.
+- **Larger verified profiles:** 32 GB now supports **4×70K** and **4×128K** (plus 1×256K, 2×128K, 4×64K); 24 GB cap-sim supports **1×256K** and **2×128K** (plus 1×128K, 2×64K).
+- **Safer memory handling:** idle long slots are released before a new long prompt, so 260K still fits after other long contexts.
+- **Small fixes:** tokenizer lookup in the context helper (`hx/ctx_http.py`), Python 3.12 CI compatibility, new ring/block tests (124 tests, 1 skipped).
 
 ## Tests / docs / license
 

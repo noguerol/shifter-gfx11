@@ -114,7 +114,7 @@ All three stacks were loaded with a 262,144-position server (`max_model_len=2621
 
 ¹ Headroom against 26 GiB OS usable RAM; the GPU allocation limit is the 20.67 GiB device-local heap. For `shifter-gfx11` nominal 16.44 GiB leaves 4.23 GiB in that heap before snapshots/sessions/driver.
 
-- **`shifter-gfx11`:** upload log reports **12.38 GiB weight arenas** (MoE experts 10.97, dense INT8 kept 0.12, LUT3/dq 0.63, other/MTP ~0.66) and **~1.65 GiB runtime/workspace** at default `chunk=2048` (attention partial bounded by `PartMaxTokens=1280`, 63 MiB state, staging/io/MTP/spec). Resident is **14.03 GiB** (`15.30 GiB` at chunk=4096). KV/QSA is sparse and committed on demand: **2,464 MiB** at full 262,144 positions.
+- **`shifter-gfx11`:** upload log reports **12.38 GiB weight arenas** (MoE experts 10.97, dense INT8 kept 0.12, LUT3/dq 0.63, other/MTP ~0.66) and **~1.65 GiB runtime/workspace** at default `chunk=2048` (attention partial bounded by `PartMaxTokens=1280`, 63 MiB state, staging/io/MTP/spec). Resident is **14.03 GiB** (`15.30 GiB` at chunk=4096). Block-shared KV/QSA is sparse and committed on demand: **7,040 B/token** = **1,760 MiB** at full 262,144 positions (64 blocks of 27.5 MiB).
 
   Engine `chunk` trade-off (measured on a Radeon PRO R9700 test bench with the same model/overlays/MTP; prefill speed is indicative, not an HX 370 number):
 
@@ -147,15 +147,17 @@ Needle matrix (7 positions 2–98% + HUB + DEPLOY, unique codes per request, ful
 
 #### Memory profiles
 
-KV/QSA budget is ~9,856 B/token + 63.1 MiB state per active slot; engine base ~14.03 GiB.
+KV/QSA budget is **7,040 B/token** + 63.1 MiB state per active slot; full 4096-token blocks are shared by refcount across pinned prefixes (disk V2 snapshot load ~0.03 s; restored prompt ~0.56 s); engine base ~14.03 GiB.
 
 | Machine | Profile | Approx. engine + KV/state | Status |
 | --- | --- | ---: | --- |
 | 32 GB | **1×256K** | ~16.4 GiB | Verified single-slot: 259,921 tokens code recall 1/1; 260,023-token 7/7 needles + multi-hop |
-| 32 GB | **2×128K** | ~16.6 GiB | **Verified concurrent** (2/2 complete, wall ~298 s) |
-| 32 GB | **4×64K** | ~16.7 GiB | **Verified concurrent** (4/4 complete, wall ~295 s) |
-| 24 GB | **1×128K** | ~15.3 GiB | Verified under 17.5 GiB cap (1/1 code recall, wall 129 s); real 24 GB hardware pending |
-| 24 GB | **2×64K** | ~15.4 GiB | Verified under 17.5 GiB cap (2/2 unique code recall, wall 142.5 s); real 24 GB hardware pending |
+| 32 GB | **2×128K** | ~16.4 GiB | **Verified concurrent** (2/2 complete, wall 294 s) |
+| 32 GB | **4×64K / 4×70K** | ~16.4–16.8 GiB | **Verified concurrent** (4/70K 4/4, wall 316 s; 4×64K covered) |
+| 32 GB | **4×128K** | ~18.5 GiB | **Verified P3-1** (4/4, wall 597 s; free ~2.0 GiB) |
+| 24 GB | **1×128K / 2×64K** | ~15.3–15.4 GiB | Verified under 17.5 GiB cap (1/1, 2/2; wall 128 / 142 s); real 24 GB hardware pending |
+| 24 GB | **1×256K** | ~15.8 GiB | Verified under 17.5 GiB cap (1/1 code recall, wall 287 s) |
+| 24 GB | **2×128K** | ~15.9 GiB | Verified under 17.5 GiB cap (2/2, wall 296 s) |
 
 Long-prompt multi-batch is enabled by default (`HX_MULTI_BATCH_LONG=1`) with live heap/OS admission per slot. Long slots park a state-only prefix snapshot at prompt end (`HX_MB_KEEP_SLOTS=1`) and resume the longest matching prefix incrementally on the next turn; shared system/tool prefixes restore from pinned `sys_split` snapshots (`HX_MB_PREFIX_SHARE=1`). Long sessions park in GPU snapshots up to `--session-max-tokens` / `HX_SESSION_MAX_TOKENS` (default 131072).
 
@@ -259,8 +261,9 @@ the exact values used by the charts.
   a deterministic smoke check (all three 22/22), not a broad tool-use benchmark.
 - **Context test scope.** 262,144 is configured capacity. The 7-needle + multi-hop
   matrix passes 28/28 + 4/4 up to 130,021 tokens; filled 260,023 tokens passes 7/7 + 1/1
-  on 32 GB; 32 GB concurrent profiles 2×128K and 4×64K pass; 24 GB profile under a
-  17.5 GiB cap passes 1×128K and 2×64K (real 24 GB hardware pending). Concurrent
+  on 32 GB; 32 GB concurrent profiles 2×128K, 4×70K and 4×128K pass; 24 GB profile
+  under a 17.5 GiB cap passes 1×256K, 2×128K, 1×128K and 2×64K (real 24 GB hardware
+  pending). Concurrent
   long-context tests were not run on the baselines; `llama.cpp`'s Q8 KV and workspace
   numbers are derived/estimated. Runtime workspace is configurable via
   `--chunk`/`HX_ENGINE_CHUNK` (default 2048, ~1.65 GiB; chunk=4096 ~2.92 GiB).
