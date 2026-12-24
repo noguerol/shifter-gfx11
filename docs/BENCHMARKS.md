@@ -108,11 +108,11 @@ All three stacks were loaded with a 262,144-position server (`max_model_len=2621
 
 | Runtime | Weights (GiB) | Runtime / state / scratch (GiB) | KV / QSA at 256K (GiB) | Nominal total (GiB) | Headroom vs 26 GiB usable¹ (GiB) | KV type |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| **`shifter-gfx11`** | **12.38** | **1.65** | **2.41** | **16.44** | **9.56** | Q4 rows, sparse paged |
+| **`shifter-gfx11`** | **12.38** | **1.65** | **1.72** | **15.75** | **10.25** | Q4 rows, shared sparse blocks |
 | `shifter-780m` stock | 13.70 | 3.42 | 6.36 | 23.48 | 2.52 | FP16 |
 | `llama.cpp` b13327 | ~15.58* | ~0.46* | ~2.66* | ~18.70* (observed 18–19) | ~7.30 | Q8_0 + lazy Engram |
 
-¹ Headroom against 26 GiB OS usable RAM; the GPU allocation limit is the 20.67 GiB device-local heap. For `shifter-gfx11` nominal 16.44 GiB leaves 4.23 GiB in that heap before snapshots/sessions/driver.
+¹ Headroom against 26 GiB OS usable RAM; the GPU allocation limit is the 20.67 GiB device-local heap. For `shifter-gfx11` nominal 15.75 GiB leaves 4.92 GiB in that heap before snapshots/sessions/driver.
 
 - **`shifter-gfx11`:** upload log reports **12.38 GiB weight arenas** (MoE experts 10.97, dense INT8 kept 0.12, LUT3/dq 0.63, other/MTP ~0.66) and **~1.65 GiB runtime/workspace** at default `chunk=2048` (attention partial bounded by `PartMaxTokens=1280`, 63 MiB state, staging/io/MTP/spec). Resident is **14.03 GiB** (`15.30 GiB` at chunk=4096). Block-shared KV/QSA is sparse and committed on demand: **7,040 B/token** = **1,760 MiB** at full 262,144 positions (64 blocks of 27.5 MiB).
 
@@ -120,10 +120,10 @@ All three stacks were loaded with a 262,144-position server (`max_model_len=2621
 
   | `chunk` | Resident (GiB) | Runtime/scratch (GiB) | Full total + Q4 KV (GiB) | Local 4K prefill (tok/s) |
   | ---: | ---: | ---: | ---: | ---: |
-  | 4096 | 15.30 | 2.92 | 17.71 | 974.8 |
-  | **2048 (default)** | **14.03** | **1.65** | **16.44** | **1,045.8** |
-  | 1024 | 13.40 | 1.02 | 15.81 | 979.3 |
-  | 512 | 13.08 | 0.70 | 15.49 | 785.6 |
+  | 4096 | 15.30 | 2.92 | 17.02 | 974.8 |
+  | **2048 (default)** | **14.03** | **1.65** | **15.75** | **1,045.8** |
+  | 1024 | 13.40 | 1.02 | 15.12 | 979.3 |
+  | 512 | 13.08 | 0.70 | 14.80 | 785.6 |
 
   `serve.py` accepts `--chunk`/`--engine-chunk` (or `HX_ENGINE_CHUNK`) and passes `--chunk` to the engine; invalid values outside `[128, 65536]` are rejected. Cold prefill on HX 370 (two passes): 4K 938–982 tok/s, 16K 1,056–1,063, 32K 1,059.
 - **`shifter-780m`:** upload log has **13.70 GiB weight arenas**, resident **17.12 GiB** at 262,144 (~3.42 GiB runtime/workspace) and **6,512 MiB** FP16 KV/QSA at full context.
@@ -143,7 +143,7 @@ Needle matrix (7 positions 2–98% + HUB + DEPLOY, unique codes per request, ful
 | 130,021 | **7/7** | OK | 134.4 s | 968 tok/s | 65.2 tok/s |
 | 260,023 | **7/7** | OK | 291.5 s | 892 tok/s | 60.9 tok/s |
 
-**28/28 + 4/4 + 7/7 passed, 0 malformed/truncated.** Single-slot 259,921-token run reaches peak 16.43 GiB of 20.67 GiB heap (4.34 GiB free).
+**28/28 + 4/4 + 7/7 passed, 0 malformed/truncated.** Single-slot 260K run uses 64 shared blocks (1.72 GiB KV/QSA); measured allocated ~15.8 GiB of the 20.67 GiB heap (~4.8 GiB free) at the 17.5 GiB cap profile.
 
 #### Memory profiles
 
@@ -170,8 +170,10 @@ Long-prompt multi-batch is enabled by default (`HX_MULTI_BATCH_LONG=1`) with liv
 | Same shared prefix, warm pinned cache | 4 | 1.84 s | 1.0–1.8 s | 4/4 OK |
 | 30K unique prompts (no shared prefix) | 2 | 57.80 s | 29.1 / 57.8 s | 2/2 OK |
 | 40K long prompts (>32K threshold) | 2 | 77.42 s | 38.8 / 77.4 s | 2/2 OK, serialized |
-| 2×128K long prompts | 2 | 298.45 s | ~298 s | 2/2 OK |
-| 4×64K long prompts | 4 | 295.08 s | 158–295 s | 4/4 OK |
+| 2×128K long prompts | 2 | 293.96 s | ~294 s | 2/2 OK |
+| 4×64K / 4×70K long prompts | 4 | 315.76 s (4×70K) | 157–316 s | 4/4 OK |
+| 4×128K long prompts (P3-1) | 4 | 597.03 s | 298–597 s | 4/4 OK |
+| cap 1×256K / 2×128K | 1 / 2 | 287.41 / 295.94 s | — | 1/1 / 2/2 OK |
 
 Memory stayed stable after these cases (no worker restart; 35 W; max 80 °C). Long prompts keep reusable parked sessions/pins/prefixes when memory fits; concurrent 256K slots are out of scope.
 

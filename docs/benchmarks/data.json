@@ -337,41 +337,41 @@
       "runtime_gib": 1.65,
       "resident_gib": 14.03,
       "runtime_note": "resident 14.03 GiB minus arenas 12.38 GiB = 1.65 GiB (includes 63 MiB state; attention partial bounded by PartMaxTokens=1280)",
-      "kv_gib": 2.41,
-      "kv_mib": 2464,
-      "total_gib": 16.44,
-      "headroom_gib": 9.56,
-      "kv_type": "Q4 rows, sparse paged",
-      "context_status": "configured capacity 262144; verified filled 260K single-slot, 32 GB 2x128K/4x64K concurrent, 24 GB profile 1x128K/2x64K under 17.5 GiB cap",
+      "kv_gib": 1.72,
+      "kv_mib": 1760,
+      "total_gib": 15.75,
+      "headroom_gib": 10.25,
+      "kv_type": "Q4 rows, block-shared sparse paged (7,040 B/token)",
+      "context_status": "configured capacity 262144; verified filled 260K single-slot (7/7 needles+multi-hop), 32 GB 2x128K/4x70K/4x128K concurrent, 24 GB cap-sim 1x256K/2x128K/1x128K/2x64K under 17.5 GiB cap",
       "chunk_default": 2048,
       "chunk_measurements": {
         "4096": {
           "resident_gib": 15.3,
           "runtime_gib": 2.92,
-          "total_gib": 17.71,
+          "total_gib": 17.02,
           "local_prefill_4k_tok_s": 974.8
         },
         "2048": {
           "resident_gib": 14.03,
           "runtime_gib": 1.65,
-          "total_gib": 16.44,
+          "total_gib": 15.75,
           "local_prefill_4k_tok_s": 1045.8
         },
         "1024": {
           "resident_gib": 13.4,
           "runtime_gib": 1.02,
-          "total_gib": 15.81,
+          "total_gib": 15.12,
           "local_prefill_4k_tok_s": 979.3
         },
         "512": {
           "resident_gib": 13.08,
           "runtime_gib": 0.7,
-          "total_gib": 15.49,
+          "total_gib": 14.8,
           "local_prefill_4k_tok_s": 785.6
         },
         "note": "Resident values include 12.38 GiB weight arenas and bounded attention scratch; local prefill tok/s from R9700 bench."
       },
-      "kv64/snapshot note": ": resident 14.03 GiB; full 256K nominal 16.44 GiB; device-local heap 20.67 GiB leaves ~4.2 GiB before snapshots"
+      "kv64/snapshot note": ": resident 14.03 GiB; full 256K nominal 15.75 GiB; device-local heap 20.67 GiB leaves ~4.9 GiB before snapshots; KV/QSA 7,040 B/token in shared 4096-token blocks"
     },
     "shifter-780m": {
       "weights_gib": 13.7,
@@ -401,7 +401,7 @@
       "headroom_gib": 7.3,
       "context_status": "loaded + smoke-tested at 262144 with lazy Engram + Q8 KV; Engram shard 10.73 GiB stays lazy/mmap on disk"
     },
-    "notes": "Memory accounting at 262,144 positions on a 32 GB HX 370. Engine resident 14.03 GiB (12.38 arenas + 1.65 runtime); nominal 256K total 16.44 GiB vs 20.67 GiB Vulkan device-local heap (4.23 GiB before snapshots). Long-context verified 32K-128K and 260K; profiles 32GB 1x256K/2x128K/4x64K, 24GB cap-sim 1x128K/2x64K. Local R9700 chunk bench: 4096/2048/1024/512 resident 15.30/14.03/13.40/13.08 GiB, prefill 975/1046/979/786 tok/s."
+    "notes": "Memory accounting at 262,144 positions on a 32 GB HX 370. Engine resident 14.03 GiB (12.38 arenas + 1.65 runtime); nominal 256K total 15.75 GiB vs 20.67 GiB Vulkan device-local heap (4.92 GiB before snapshots); block-shared KV/QSA 7,040 B/token. Long-context verified 32K/64K/260K needles + multi-hop; profiles 32GB 1x256K/2x128K/4x64K/4x70K/4x128K, 24GB cap-sim 1x256K/2x128K/1x128K/2x64K. Full-block sharing, disk V2 pin load 0.03 s / resume 0.56 s. Local R9700 chunk bench: 4096/2048/1024/512 resident 15.30/14.03/13.40/13.08 GiB, prefill 975/1046/979/786 tok/s."
   },
   "runtimes": {
     "shifter-gfx11": {
@@ -447,7 +447,7 @@
       "long_profiles": {
         "32gb_2x128k": {
           "ok": "2/2",
-          "wall_s": 298.45
+          "wall_s": 293.96
         },
         "32gb_4x64k": {
           "ok": "4/4",
@@ -455,15 +455,35 @@
         },
         "32gb_1x256k": {
           "ok": "1/1",
-          "wall_s": 286.21
+          "wall_s": 285.97,
+          "note": "260,023-token 7/7 needles + multi-hop"
         },
         "cap_1x128k": {
           "ok": "1/1",
-          "wall_s": 128.98
+          "wall_s": 128.04
         },
         "cap_2x64k": {
           "ok": "2/2",
-          "wall_s": 142.5
+          "wall_s": 142.04
+        },
+        "32gb_4x70k": {
+          "ok": "4/4",
+          "wall_s": 315.76
+        },
+        "32gb_4x128k": {
+          "ok": "4/4",
+          "wall_s": 597.03,
+          "note": "P3-1 validation"
+        },
+        "cap_1x256k": {
+          "ok": "1/1",
+          "wall_s": 287.41,
+          "note": "15.82 GiB allocated under 17.5 GiB cap"
+        },
+        "cap_2x128k": {
+          "ok": "2/2",
+          "wall_s": 295.94,
+          "note": "15.93 GiB allocated under 17.5 GiB cap"
         }
       },
       "single_slot_reference": {
@@ -477,34 +497,49 @@
     "notes": "35 W HX 370; aggregate decode is sum of steady-state tokens/s across active slots; per-slot speed and speedup vs single-slot code mean shown in the aggregate chart."
   },
   "context_profiles": {
-    "note": "Long-context memory profiles (KV/QSA ~9,856 B/token + 63.1 MiB state per active slot; engine base ~14.03 GiB).",
+    "note": "Long-context memory profiles (KV/QSA 7,040 B/token in shared 4096-token blocks + 63.1 MiB state per active slot; engine base ~14.03 GiB).",
     "32gb": [
       {
-        "profile": "1×256K",
+        "profile": "1\u00d7256K",
+        "approx_total_gib": 15.8,
+        "status": "verified single-slot: 260,023 tokens 7/7 needles + multi-hop; 64 blocks"
+      },
+      {
+        "profile": "2\u00d7128K",
+        "approx_total_gib": 15.9,
+        "status": "verified concurrent: 2/2, wall 293.96 s"
+      },
+      {
+        "profile": "4\u00d764K / 4\u00d770K",
         "approx_total_gib": 16.4,
-        "status": "verified single-slot: 259,921 tokens code recall 1/1, peak 16.43 GiB of 20.67 GiB heap; 260,023-token 7/7 needle run"
+        "status": "verified concurrent: 4/70K 4/4, wall 315.76 s; 4\u00d764K covered"
       },
       {
-        "profile": "2×128K",
-        "approx_total_gib": 16.6,
-        "status": "verified concurrent: 2/2 complete, wall 298.5 s"
-      },
-      {
-        "profile": "4×64K",
-        "approx_total_gib": 16.7,
-        "status": "verified concurrent: 4/4 complete, wall 295.1 s"
+        "profile": "4\u00d7128K",
+        "approx_total_gib": 18.5,
+        "status": "verified P3-1: 4/4, wall 597.03 s; free ~2.0 GiB"
       }
     ],
     "24gb": [
       {
-        "profile": "1×128K",
+        "profile": "1\u00d7128K",
         "approx_total_gib": 15.3,
-        "status": "verified under 17.5 GiB cap: 1/1 code recall, wall 129.0 s; real 24 GB hardware pending"
+        "status": "verified under 17.5 GiB cap: 1/1, wall 128.04 s; real 24 GB hardware pending"
       },
       {
-        "profile": "2×64K",
+        "profile": "2\u00d764K",
         "approx_total_gib": 15.4,
-        "status": "verified under 17.5 GiB cap: 2/2 unique code recall, wall 142.5 s; real 24 GB hardware pending"
+        "status": "verified under 17.5 GiB cap: 2/2, wall 142.04 s; real 24 GB hardware pending"
+      },
+      {
+        "profile": "1\u00d7256K",
+        "approx_total_gib": 15.8,
+        "status": "verified under 17.5 GiB cap: 1/1, wall 287.41 s; 15.82 GiB allocated; real 24 GB hardware pending"
+      },
+      {
+        "profile": "2\u00d7128K",
+        "approx_total_gib": 15.9,
+        "status": "verified under 17.5 GiB cap: 2/2, wall 295.94 s; 15.93 GiB allocated; real 24 GB hardware pending"
       }
     ]
   }

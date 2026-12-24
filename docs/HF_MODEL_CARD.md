@@ -57,8 +57,9 @@ Overlays are optional for running other compatible EXL3 checkpoints, but the pub
 | Multi-slot aggregate — B=2 / 3 / 4 | **64.5 / 82.5 / 88.7 tok/s** |
 | MMLU-300 / GSM8K-100 / agentic | **78.0% (234/300) / 96.0% (96/100) / 22/22** |
 | Engine resident / KV+QSA at 256K | **14.03 GiB / up to 1.72 GiB** (7,040 B/token; shared blocks) |
-| Long context | **7/7 needles at 32K–128K and 260K + multi-hop** |
+| Long context | **7/7 needles + multi-hop at 32K, 64K and 260K** |
 | Profiles | 32 GB: **1×256K, 2×128K, 4×64K, 4×70K, 4×128K**; 24 GB cap-sim: **1×128K, 2×64K, 1×256K, 2×128K** |
+| Shared prefix / resume | Full KV/QSA blocks shared by refcount; disk pin load **0.03 s**, restored prompt **0.56 s** |
 
 Small quality sample; 95% CIs overlap stock `shifter-780m` and `llama.cpp`. Full methodology/charts: [`docs/BENCHMARKS.md`](https://github.com/noguerol/shifter-gfx11/blob/main/docs/BENCHMARKS.md).
 
@@ -106,6 +107,16 @@ export HX_MEM_RESERVE_MIB=512 HX_HEAD_CASCADE=0
 - **16 GB:** not supported; NVMe expert offload not wired into the runtime.
 - **32 GB:** `1×256K`, `2×128K`, `4×64K`, `4×70K`, `4×128K` verified.
 - Full runtime/quick-start/limits: [`README.md`](https://github.com/noguerol/shifter-gfx11#readme) · [`docs/SUPPORT.md`](https://github.com/noguerol/shifter-gfx11/blob/main/docs/SUPPORT.md).
+
+## Changelog
+
+### v0.2.0 — 2026-12-24
+
+- **More context with the same RAM:** 256K of KV/QSA cache now takes **1.72 GiB** instead of 2.41 GiB (7,040 B/token), because transient indexer data no longer stays in memory.
+- **Shared long prompts:** system/tool prefix blocks are shared between long slots instead of duplicated; GPU and disk snapshots load in ~0.03 s and a resumed request in ~0.56 s.
+- **Larger verified profiles:** 32 GB now supports **4×70K** and **4×128K** (plus 1×256K, 2×128K, 4×64K); 24 GB cap-sim supports **1×256K** and **2×128K** (plus 1×128K, 2×64K).
+- **Safer memory handling:** idle long slots are released before a new long prompt, so 260K still fits after other long contexts.
+- **Small fixes:** tokenizer lookup in the context helper (`hx/ctx_http.py`), Python 3.12 CI compatibility, new ring/block tests (124 tests, 1 skipped).
 
 ## Provenance / license
 

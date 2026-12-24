@@ -39,7 +39,7 @@ Generic runtime/serving changes go upstream as small focused PRs; the calibrated
 | Multi-slot speculative verify @100% acceptance | **102.3–108.6 tok/s** — conditional, not expected throughput |
 | Quality — MMLU-300 / GSM8K-100 / agentic | **78.0% (234/300) / 96.0% (96/100) / 22/22** |
 | Resident engine / KV+QSA at 256K | **14.03 GiB / up to 1.72 GiB** (7,040 B/token; 20.67 GiB device-local heap) |
-| Long context | **7/7 needles at 32K–128K and 260K + multi-hop** |
+| Long context | **7/7 needles + multi-hop at 32K, 64K and 260K** |
 | Shared prefix / resume | Full KV/QSA blocks shared via refcount; disk pin load **0.03 s**, restored prompt **0.56 s** |
 | Long-context profiles | 32 GB: **1×256K, 2×128K, 4×64K, 4×70K, 4×128K**; 24 GB cap-sim: **1×128K, 2×64K, 1×256K, 2×128K** |
 

@@ -502,12 +502,12 @@ def chart_context(theme: dict) -> str:
         out.append(t(hx + hw / 2, cy + 4, f'{d["headroom_gib"]:.1f} GiB free', 9.6, 500, theme["muted"], "middle"))
 
     out += footnotes(theme, [
-        "Filled context is verified to 260K on 32 GB; configured capacity is 262,144. Vulkan device-local heap is 20.67 GiB: nominal 16.44 GiB leaves 4.23 GiB before snapshots.",
+        "Filled context is verified to 260K on 32 GB; configured capacity is 262,144. Vulkan device-local heap is 20.67 GiB: nominal 15.75 GiB leaves 4.92 GiB before snapshots; KV/QSA 7,040 B/token in shared 4096-token blocks.",
         "shifter weights = arenas (13.60 / 13.70 GiB); runtime = resident minus arenas at default chunk=2048 (2.16 / 3.42 GiB); 4096 was 3.43, 1024=1.53, 512=1.21 GiB (Radeon PRO R9700 test bench).",
         "KV/QSA at full 256K (lazy committed): 2,464 MiB Q4 vs 6,512 MiB FP16. llama.cpp: first shard 16.03 GiB − 0.45 GiB ignored blk.40 MTP tensors = 15.58 GiB effective weights.",
         "llama.cpp: Q8 KV ≈ 2.66 GiB (derived); workspace ≈ 0.46 GiB* is the residual from observed 18–19 GiB host use. Its 10.73 GiB Engram shard stays lazy/mmap on disk.",
         "* Without --lazy-mode -ot per_layer_token_embd=CPU, llama-server OOM-kills on 26 GiB. Headroom shown against 26 GiB OS usable; Vulkan device-local heap is 20.67 GiB.",
-        "shifter-gfx11 weights+KV = 14.79 GiB vs llama.cpp ≈ 18.24 GiB; default chunk=2048 runtime 1.65 GiB, total 16.44 GiB.",
+        "shifter-gfx11 weights+KV = 14.10 GiB vs llama.cpp ≈ 18.24 GiB; default chunk=2048 runtime 1.65 GiB, total 15.75 GiB.",
     ], 408, 18)
     out.append("</svg>")
     return "\n".join(out) + "\n"
@@ -522,7 +522,7 @@ def chart_context_verified(theme: dict) -> str:
         "Long-context verification on HX 370 (35 W)",
         "Filled prompt lengths · blue = pass · dashed = configured capacity 262,144",
         h,
-        "Bar chart: 32K, 64K, 96K, 128K and 260K filled prompts pass; 262,144 is configured capacity; profiles include 1x256K, 2x128K, 4x64K on 32 GB.",
+        "Bar chart: 32K, 64K, 96K, 128K and 260K filled prompts pass; 262,144 is configured capacity; profiles include 1x256K, 2x128K, 4x64K/4x70K/4x128K on 32 GB and 1x256K/2x128K under the 24 GB cap.",
     )
     x0, x1, ytop, ybot = 140.0, 912.0, 110.0, 390.0
     xmax = 270000.0
@@ -551,8 +551,8 @@ def chart_context_verified(theme: dict) -> str:
         out.append(t(xx(toks) + 8, cy + 4, f"{toks:,} tok · {detail}", 9.6, 500, theme["muted"], "start"))
     out += footnotes(theme, [
         "Long-context needle matrix: 4 contexts × 7 positions (2–98%) pass 28/28 needles + 4/4 multi-hop; 260K passes 7/7 + 1/1 multi-hop.",
-        "Memory profiles: 32 GB 1×256K single-slot (259,921 tokens, peak 16.43 GiB of 20.67 GiB heap), 2×128K (2/2), 4×64K (4/4).",
-        "24 GB profile (17.5 GiB cap test): 1×128K (1/1) and 2×64K (2/2 unique code recall); real 24 GB hardware validation pending.",
+        "Memory profiles: 32 GB 1×256K (260K 7/7 needles), 2×128K (2/2, 294 s), 4×70K (4/4, 316 s), 4×128K (P3-1 4/4, 597 s).",
+        "24 GB cap (17.5 GiB): 1×256K (1/1, 287 s) and 2×128K (2/2, 296 s), plus 1×128K and 2×64K; real 24 GB hardware validation pending.",
     ], 448, 17)
     out.append("</svg>")
     return "\n".join(out) + "\n"
