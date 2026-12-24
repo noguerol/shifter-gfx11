@@ -41,7 +41,7 @@ Generic runtime/serving changes go upstream as small focused PRs; the calibrated
 | Resident engine / KV+QSA at 256K | **14.03 GiB / up to 1.72 GiB** (7,040 B/token; 20.67 GiB device-local heap) |
 | Long context | **7/7 needles + multi-hop at 32K, 64K and 260K** |
 | Shared prefix / resume | Full KV/QSA blocks shared via refcount; disk pin load **0.03 s**, restored prompt **0.56 s** |
-| Long-context profiles | 32 GB: **1×256K, 2×128K, 4×64K, 4×70K, 4×128K**; 24 GB cap-sim: **1×128K, 2×64K, 1×256K, 2×128K** |
+| Long-context profiles | 32 GB now supports 4×128K (plus 1×256K, 2×128K, 4×64K); 24 GB cap-sim supports 1×256K and 2×128K and 4×64K. |
 
 Baselines (`shifter-780m` stock, `llama.cpp` b13327) and full methodology/charts: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) · [`docs/charts/`](docs/charts/).
 
