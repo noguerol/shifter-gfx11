@@ -22,26 +22,26 @@
 <text x="140.0" y="159.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">100</text>
 <line x1="150.0" y1="110.0" x2="912.0" y2="110.0" stroke="#30363d" stroke-width="1"/>
 <text x="140.0" y="114.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="500" fill="#8b949e" text-anchor="end">120</text>
-<rect x="222.0" y="234.9" width="110.0" height="145.1" fill="#58a6ff" stroke="#30363d" stroke-width="1" rx="4.0"/>
-<text x="277.0" y="210.9" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="700" fill="#e6edf3" text-anchor="middle">64.5 tok/s</text>
-<text x="277.0" y="224.9" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="600" fill="#79c0ff" text-anchor="middle">1.01× vs code</text>
+<rect x="222.0" y="236.5" width="110.0" height="143.5" fill="#58a6ff" stroke="#30363d" stroke-width="1" rx="4.0"/>
+<text x="277.0" y="212.5" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="700" fill="#e6edf3" text-anchor="middle">63.8 tok/s</text>
+<text x="277.0" y="226.5" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="600" fill="#79c0ff" text-anchor="middle">1.01× vs code</text>
 <text x="277.0" y="403.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e6edf3" text-anchor="middle">B=2</text>
-<text x="277.0" y="419.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#8b949e" text-anchor="middle">per-slot 32.3 tok/s</text>
-<rect x="476.0" y="194.4" width="110.0" height="185.6" fill="#58a6ff" stroke="#30363d" stroke-width="1" rx="4.0"/>
-<text x="531.0" y="170.4" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="700" fill="#e6edf3" text-anchor="middle">82.5 tok/s</text>
-<text x="531.0" y="184.4" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="600" fill="#79c0ff" text-anchor="middle">1.29× vs code</text>
+<text x="277.0" y="419.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#8b949e" text-anchor="middle">per-slot 31.9 tok/s</text>
+<rect x="476.0" y="203.2" width="110.0" height="176.8" fill="#58a6ff" stroke="#30363d" stroke-width="1" rx="4.0"/>
+<text x="531.0" y="179.2" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="700" fill="#e6edf3" text-anchor="middle">78.6 tok/s</text>
+<text x="531.0" y="193.2" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="600" fill="#79c0ff" text-anchor="middle">1.25× vs code</text>
 <text x="531.0" y="403.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e6edf3" text-anchor="middle">B=3</text>
-<text x="531.0" y="419.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#8b949e" text-anchor="middle">per-slot 27.5 tok/s</text>
+<text x="531.0" y="419.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#8b949e" text-anchor="middle">per-slot 26.2 tok/s</text>
 <rect x="730.0" y="180.4" width="110.0" height="199.6" fill="#58a6ff" stroke="#30363d" stroke-width="1" rx="4.0"/>
 <text x="785.0" y="156.4" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.0" font-weight="700" fill="#e6edf3" text-anchor="middle">88.7 tok/s</text>
-<text x="785.0" y="170.4" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="600" fill="#79c0ff" text-anchor="middle">1.39× vs code</text>
+<text x="785.0" y="170.4" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="600" fill="#79c0ff" text-anchor="middle">1.41× vs code</text>
 <text x="785.0" y="403.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e6edf3" text-anchor="middle">B=4</text>
 <text x="785.0" y="419.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="500" fill="#8b949e" text-anchor="middle">per-slot 22.2 tok/s</text>
-<line x1="150.0" y1="236.5" x2="912.0" y2="236.5" stroke="#cf222e" stroke-width="2" stroke-dasharray="5 3"/>
-<text x="908.0" y="229.5" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.4" font-weight="600" fill="#cf222e" text-anchor="end">single-slot code mean 63.8 tok/s</text>
-<text x="150.0" y="430.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="500" fill="#8b949e" text-anchor="start">Speculative verify @100% acceptance (conditional, not expected throughput): B2K2 102.3 · B2K3 108.1 · B4K1 108.6 tok/s</text>
+<line x1="150.0" y1="238.4" x2="912.0" y2="238.4" stroke="#cf222e" stroke-width="2" stroke-dasharray="5 3"/>
+<text x="908.0" y="231.4" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.4" font-weight="600" fill="#cf222e" text-anchor="end">single-slot code mean 62.9 tok/s</text>
+<text x="150.0" y="430.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="500" fill="#8b949e" text-anchor="start">Speculative verify @100% acceptance (conditional, not expected throughput): B2K2 104.0 · B2K3 109.6 · B4K1 112.4 tok/s</text>
 <text x="26.0" y="462.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">Direct decode_batch steady-state at 35 W, median of 12 rounds; aggregate tokens/s = sum of tokens from all active slots per second; per-slot = aggregate / B.</text>
-<text x="26.0" y="479.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">Reference line: single-slot code mean 63.8 tok/s (HTTP 12 samples/task); single-slot prose 56.3 and copy 107.8 tok/s.</text>
-<text x="26.0" y="496.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">Scaling is memory-bandwidth limited: B=2 64.5 (1.01×), B=3 82.5 (1.29×), B=4 88.7 (1.39×); per-slot drops 32.3 → 27.5 → 22.2 tok/s.</text>
+<text x="26.0" y="479.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">Reference line: Q2-PRO single-slot code mean 62.9 tok/s (HTTP 12 samples/task); prose 54.8 and copy 104.8 tok/s.</text>
+<text x="26.0" y="496.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">Scaling is memory-bandwidth limited: B=2 63.8 (1.01×), B=3 78.6 (1.25×), B=4 88.7 (1.41×); per-slot drops 31.9 → 26.2 → 22.2 tok/s. Paired release B2/B3/B4: 65.1/78.9/87.5.</text>
 <text x="26.0" y="513.0" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.0" font-weight="400" fill="#8b949e" text-anchor="start">HTTP multi-slot end-to-end wall time includes cold prefill and staggered turns; it is not decode throughput and is not used in this chart.</text>
 </svg>

@@ -195,7 +195,16 @@ def main() -> int:
                     "pass": patched, "got_name": val["got_name"], "got_args": val["got_args"], "out": out, "error": res.get("error"),
                 }
                 rows.append(row); log_item(row)
-                messages.append({"role": "assistant", "content": out or "Called edit_file."})
+                tcs = res.get("tool_calls") or []
+                if tcs:
+                    # Keep the assistant tool call and an explicit tool result in the session
+                    # history; appending only plain text drops the tool_call_id and presents an
+                    # unrealistic transcript to later XML/code checkpoints.
+                    messages.append({"role": "assistant", "content": out, "tool_calls": tcs})
+                    for tc in tcs:
+                        messages.append({"role": "tool", "tool_call_id": tc.get("id"), "content": "edit_file applied"})
+                else:
+                    messages.append({"role": "assistant", "content": out or "Called edit_file."})
                 print(f"{a.label} | CHECKPOINT tool call @turn {i} | prompt={row['prompt_tokens']} | pass={patched} | flags={row['malformed_flags']}", file=sys.stderr, flush=True)
             elif label == "late":
                 # XML recall

@@ -1,0 +1,48 @@
+{
+  "label": "qwen4-q2pro",
+  "date": "2026-12-24",
+  "hardware": "HX 370 / Radeon 890M, 32 GB (26 GiB visible), Vulkan device-local heap 20.67 GiB",
+  "checkpoint": {
+    "safetensors_bytes": 13829267002,
+    "model_shards_bytes": 13463501258,
+    "mtp_bytes": 365765744,
+    "safetensors_gib": 12.88,
+    "resident_gib": 12.72,
+    "arenas_gib": 11.07,
+    "moe_experts_gib": 9.66,
+    "runtime_gib": 1.65
+  },
+  "legacy_checkpoint": {
+    "resident_gib": 14.03,
+    "safetensors_gib": 14.19
+  },
+  "kv_qsa": {
+    "bytes_per_token": 7040,
+    "blocks_tokens": 4096,
+    "block_bytes": 28835840,
+    "state_bytes_per_slot": 66158592
+  },
+  "profiles": {
+    "32gb_4x192k": {
+      "peak_allocated_bytes": 20200122112,
+      "peak_gib": 18.81,
+      "min_device_free_bytes": 2102321152
+    },
+    "24gb_cap_4x128k": {
+      "cap_mib": 17920,
+      "peak_allocated_bytes": 17874499328,
+      "peak_gib": 16.65,
+      "min_device_free_bytes": 4427943936
+    },
+    "16gb_cap": {
+      "cap_mib": 12288,
+      "chunk2048_idle_gib": 12.69,
+      "chunk512_idle_gib": 11.73,
+      "chunk256_idle_gib": 11.58,
+      "chunk128_idle_gib": 11.5,
+      "1x8k_chunk512_peak_bytes": 12600091648,
+      "1x8k_chunk512_final_bytes": 12790170624
+    }
+  },
+  "notes": "Measured on Sombra; 24 GB and 16 GB profiles are cap-simulated, real hardware pending."
+}

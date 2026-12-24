@@ -1,0 +1,221 @@
+{
+  "label": "qwen4-q2pro",
+  "hardware": "Sombra HX 370 / 890M, 32 GB, 35 W",
+  "date": "2026-12-24",
+  "active_slot_cap": 4,
+  "profiles": {
+    "32gb_4x192k": {
+      "ok": true,
+      "wall_s": 934.05,
+      "prompt_tokens": [
+        192023,
+        192023,
+        192023,
+        192023
+      ],
+      "peak_allocated_bytes": 20200122112,
+      "min_device_free_bytes": 2102321152,
+      "memory_after": {
+        "allocated_bytes": 20200122112,
+        "allocated_device_bytes": 20074370816,
+        "allocated_host_bytes": 125751296,
+        "blocks_shared": 0,
+        "blocks_total": 188,
+        "budget_query": true,
+        "capacity": 262144,
+        "device_local_budget": 22189019136,
+        "device_local_bytes": 22189019136,
+        "device_local_usage": 20086697984,
+        "host_budget": 10895269888,
+        "host_bytes": 11094507520,
+        "host_usage": 126627840,
+        "kv_qsa_committed_bytes": 1355284480,
+        "pos": 192039,
+        "private_suffix_bytes": 5421137920,
+        "shared_prefix_bytes": 0,
+        "snapshot_bytes": 264814592,
+        "snapshot_bytes_per_token": 7040,
+        "snapshot_state_bytes": 66158592,
+        "device_local_free_bytes": 2102321152,
+        "host_free_bytes": 10768642048,
+        "mem_available_mib": 2585.49609375,
+        "mem_reserve_mib_cfg": 512,
+        "mem_budget_mib_cfg": 0,
+        "serve_state": {
+          "pinned_slots": 0,
+          "parked_sessions": 0,
+          "disk_pins": 0,
+          "active_snapshots": 0,
+          "prompt_snapshot": false
+        }
+      },
+      "results": [
+        {
+          "i": 0,
+          "expected": "SLOT-0-192000-0000",
+          "ok": true,
+          "out": "SLOT-0-192000-0000",
+          "error": null,
+          "prompt_tokens": 192023,
+          "ttft_s": 932.487,
+          "wall_s": 933.73,
+          "finish": "stop",
+          "malformed": null
+        },
+        {
+          "i": 1,
+          "expected": "SLOT-1-192000-7919",
+          "ok": true,
+          "out": "SLOT-1-192000-7919",
+          "error": null,
+          "prompt_tokens": 192023,
+          "ttft_s": 932.042,
+          "wall_s": 933.48,
+          "finish": "stop",
+          "malformed": null
+        },
+        {
+          "i": 2,
+          "expected": "SLOT-2-192000-5838",
+          "ok": true,
+          "out": "SLOT-2-192000-5838",
+          "error": null,
+          "prompt_tokens": 192023,
+          "ttft_s": 461.341,
+          "wall_s": 468.72,
+          "finish": "stop",
+          "malformed": null
+        },
+        {
+          "i": 3,
+          "expected": "SLOT-3-192000-3757",
+          "ok": true,
+          "out": "SLOT-3-192000-3757",
+          "error": null,
+          "prompt_tokens": 192023,
+          "ttft_s": 461.136,
+          "wall_s": 468.5,
+          "finish": "stop",
+          "malformed": null
+        }
+      ]
+    },
+    "24gb_cap_4x128k": {
+      "ok": true,
+      "wall_s": 602.18,
+      "prompt_tokens": [
+        128022,
+        128023,
+        128022,
+        128022
+      ],
+      "peak_allocated_bytes": 17874499328,
+      "min_device_free_bytes": 4427943936,
+      "cap_mib": 17920,
+      "memory_after": {
+        "allocated_bytes": 17940702976,
+        "allocated_device_bytes": 17814951680,
+        "allocated_host_bytes": 125751296,
+        "blocks_shared": 0,
+        "blocks_total": 128,
+        "budget_query": true,
+        "capacity": 262144,
+        "device_local_budget": 22189019136,
+        "device_local_bytes": 22189019136,
+        "device_local_usage": 17827278848,
+        "host_budget": 10904825856,
+        "host_bytes": 11094507520,
+        "host_usage": 126496768,
+        "kv_qsa_committed_bytes": 922746880,
+        "pos": 128038,
+        "private_suffix_bytes": 3690987520,
+        "shared_prefix_bytes": 0,
+        "snapshot_bytes": 264814592,
+        "snapshot_bytes_per_token": 7040,
+        "snapshot_state_bytes": 66158592,
+        "device_local_free_bytes": 4361740288,
+        "host_free_bytes": 10778329088,
+        "mem_available_mib": 4560.82421875,
+        "mem_reserve_mib_cfg": 512,
+        "mem_budget_mib_cfg": 17920,
+        "serve_state": {
+          "pinned_slots": 0,
+          "parked_sessions": 0,
+          "disk_pins": 0,
+          "active_snapshots": 0,
+          "prompt_snapshot": false
+        }
+      },
+      "results": [
+        {
+          "i": 0,
+          "expected": "SLOT-0-128000-0000",
+          "ok": true,
+          "out": "SLOT-0-128000-0000",
+          "error": null,
+          "prompt_tokens": 128022,
+          "ttft_s": 299.853,
+          "wall_s": 307.13,
+          "finish": "stop",
+          "malformed": null
+        },
+        {
+          "i": 1,
+          "expected": "SLOT-1-128000-7919",
+          "ok": true,
+          "out": "SLOT-1-128000-7919",
+          "error": null,
+          "prompt_tokens": 128023,
+          "ttft_s": 601.061,
+          "wall_s": 601.82,
+          "finish": "stop",
+          "malformed": null
+        },
+        {
+          "i": 2,
+          "expected": "SLOT-2-128000-5838",
+          "ok": true,
+          "out": "SLOT-2-128000-5838",
+          "error": null,
+          "prompt_tokens": 128022,
+          "ttft_s": 299.431,
+          "wall_s": 306.84,
+          "finish": "stop",
+          "malformed": null
+        },
+        {
+          "i": 3,
+          "expected": "SLOT-3-128000-3757",
+          "ok": true,
+          "out": "SLOT-3-128000-3757",
+          "error": null,
+          "prompt_tokens": 128022,
+          "ttft_s": 600.901,
+          "wall_s": 601.54,
+          "finish": "stop",
+          "malformed": null
+        }
+      ]
+    },
+    "16gb_cap_1x8k": {
+      "ok": true,
+      "wall_s": 9.7,
+      "prompt_tokens": 8023,
+      "chunk": 512,
+      "capacity": 8192,
+      "cap_mib": 12288,
+      "idle_allocated_bytes": 12600091648,
+      "after_allocated_bytes": 12790170624,
+      "note": "experimental cap-sim; real 16 GB hardware not validated; chunk128 also works (18.3 s)"
+    },
+    "32gb_1x260k": {
+      "ok": true,
+      "prompt_tokens": 260021,
+      "needles": "7/7 + multi-hop",
+      "allocated_bytes": 15637731072,
+      "blocks_total": 64,
+      "note": "full-slot needle matrix in long-context-matrix-qwen4-q2pro-256k.json"
+    }
+  },
+  "notes": "Active multi-batch concurrency is capped at 4 slots in serve.py; extra --session-slots are parked conversations. 24/16 GB are cap-simulated on 32 GB hardware."
+}

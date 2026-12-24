@@ -1,0 +1,110 @@
+{
+  "label": "qwen4-q2pro",
+  "url": "http://100.79.104.78:8081/v1",
+  "timestamp_utc": "2026-12-24T20:20:02.284433+00:00",
+  "runs": {
+    "quality_mmlu_gsm": {
+      "cmd": [
+        "/home/j/Apps/qwen-portable-venv/bin/python",
+        "/mnt/mnt-nas-nvme-javi/wip/sombra/shifter-gfx11/evals/eval.py",
+        "qwen4-q2pro",
+        "http://100.79.104.78:8081/v1",
+        "--out",
+        "/tmp/l4-smoke2/mmlu300-gsm100-qwen4-q2pro.raw.jsonl"
+      ],
+      "returncode": 0,
+      "elapsed_s": 541.6,
+      "summary": "/tmp/l4-smoke2/mmlu300-gsm100-qwen4-q2pro.json",
+      "raw": "/tmp/l4-smoke2/mmlu300-gsm100-qwen4-q2pro.raw.jsonl",
+      "stderr_tail": "",
+      "ok": true
+    },
+    "quality_agentic": {
+      "cmd": [
+        "/home/j/Apps/qwen-portable-venv/bin/python",
+        "/mnt/mnt-nas-nvme-javi/wip/sombra/shifter-gfx11/evals/eval_agentic.py",
+        "qwen4-q2pro",
+        "http://100.79.104.78:8081/v1",
+        "--out",
+        "/tmp/l4-smoke2/agentic-qwen4-q2pro.raw.jsonl"
+      ],
+      "returncode": 0,
+      "elapsed_s": 20.9,
+      "summary": "/tmp/l4-smoke2/agentic-qwen4-q2pro.json",
+      "raw": "/tmp/l4-smoke2/agentic-qwen4-q2pro.raw.jsonl",
+      "stderr_tail": "",
+      "ok": true
+    },
+    "long_needle_matrix": {
+      "cmd": [
+        "/home/j/Apps/qwen-portable-venv/bin/python",
+        "/mnt/mnt-nas-nvme-javi/wip/sombra/shifter-gfx11/evals/eval_long.py",
+        "qwen4-q2pro",
+        "http://100.79.104.78:8081/v1",
+        "--contexts",
+        "32768,65536,98304,130000",
+        "--tokenizer",
+        "/home/j/models/qwen4-q2pro-final/tokenizer.json",
+        "--corpus",
+        "/home/j/ctx-corpus",
+        "--out",
+        "/tmp/l4-smoke2/long-context-matrix-qwen4-q2pro.raw.jsonl"
+      ],
+      "returncode": 0,
+      "elapsed_s": 342.1,
+      "summary": "/tmp/l4-smoke2/long-context-matrix-qwen4-q2pro.json",
+      "raw": "/tmp/l4-smoke2/long-context-matrix-qwen4-q2pro.raw.jsonl",
+      "stderr_tail": "qwen4-q2pro | ctx=32768 | prompt=32790 | needles=7/7 | multihop=True | pass=True | ttft=31.913s | pp=1027 tok/s | malformed=False\nqwen4-q2pro | ctx=65536 | prompt=65557 | needles=7/7 | multihop=True | pass=True | ttft=65.121s | pp=1007 tok/s | malformed=False\nqwen4-q2pro | ctx=98304 | prompt=98327 | needles=7/7 | multihop=True | pass=True | ttft=100.213s | pp=981 tok/s | malformed=False\nqwen4-q2pro | ctx=130000 | prompt=130021 | needles=7/7 | multihop=True | pass=True | ttft=135.065s | pp=963 tok/s | malformed=False\n",
+      "ok": true
+    },
+    "formats_depth_matrix": {
+      "cmd": [
+        "/home/j/Apps/qwen-portable-venv/bin/python",
+        "/mnt/mnt-nas-nvme-javi/wip/sombra/shifter-gfx11/evals/eval_formats.py",
+        "qwen4-q2pro",
+        "http://100.79.104.78:8081/v1",
+        "--context",
+        "16384",
+        "--depths",
+        "0,25,50,75,100",
+        "--tokenizer",
+        "/home/j/models/qwen4-q2pro-final/tokenizer.json",
+        "--corpus",
+        "/home/j/ctx-corpus",
+        "--out",
+        "/tmp/l4-smoke2/formats-depth-qwen4-q2pro.raw.jsonl"
+      ],
+      "returncode": 0,
+      "elapsed_s": 762.7,
+      "summary": "/tmp/l4-smoke2/formats-depth-qwen4-q2pro.json",
+      "raw": "/tmp/l4-smoke2/formats-depth-qwen4-q2pro.raw.jsonl",
+      "stderr_tail": " | prose_es             | depth=   25% | pass=True | malformed=False | flags=- | latency=19.866s\nqwen4-q2pro | prose_es             | depth=   50% | pass=True | malformed=False | flags=- | latency=19.762s\nqwen4-q2pro | prose_es             | depth=   75% | pass=True | malformed=False | flags=- | latency=19.128s\nqwen4-q2pro | prose_es             | depth=  100% | pass=True | malformed=False | flags=- | latency=21.198s\nqwen4-q2pro | xml_doc              | depth=    0% | pass=True | malformed=False | flags=- | latency=16.214s\nqwen4-q2pro | xml_doc              | depth=   25% | pass=True | malformed=False | flags=- | latency=16.23s\nqwen4-q2pro | xml_doc              | depth=   50% | pass=True | malformed=False | flags=- | latency=16.203s\nqwen4-q2pro | xml_doc              | depth=   75% | pass=True | malformed=False | flags=- | latency=16.224s\nqwen4-q2pro | xml_doc              | depth=  100% | pass=True | malformed=False | flags=- | latency=16.218s\nqwen4-q2pro | qwen_tool_xml        | depth=    0% | pass=True | malformed=False | flags=- | latency=16.414s\nqwen4-q2pro | qwen_tool_xml        | depth=   25% | pass=True | malformed=False | flags=- | latency=16.451s\nqwen4-q2pro | qwen_tool_xml        | depth=   50% | pass=True | malformed=False | flags=- | latency=16.466s\nqwen4-q2pro | qwen_tool_xml        | depth=   75% | pass=True | malformed=False | flags=- | latency=16.458s\nqwen4-q2pro | qwen_tool_xml        | depth=  100% | pass=True | malformed=False | flags=- | latency=16.436s\n",
+      "ok": true
+    },
+    "sessions_long": {
+      "cmd": [
+        "/home/j/Apps/qwen-portable-venv/bin/python",
+        "/mnt/mnt-nas-nvme-javi/wip/sombra/shifter-gfx11/evals/eval_sessions.py",
+        "qwen4-q2pro",
+        "http://100.79.104.78:8081/v1",
+        "--target",
+        "32768",
+        "--tokenizer",
+        "/home/j/models/qwen4-q2pro-final/tokenizer.json",
+        "--corpus",
+        "/home/j/ctx-corpus",
+        "--out",
+        "/tmp/l4-smoke2/sessions-long-qwen4-q2pro.raw.jsonl"
+      ],
+      "returncode": 0,
+      "elapsed_s": 115.2,
+      "summary": "/tmp/l4-smoke2/sessions-long-qwen4-q2pro.json",
+      "raw": "/tmp/l4-smoke2/sessions-long-qwen4-q2pro.raw.jsonl",
+      "stderr_tail": "qwen4-q2pro | filler 1/6 | prompt=5063 | ok=True | 5.065s\nqwen4-q2pro | filler 2/6 | prompt=9971 | ok=True | 5.178s\nqwen4-q2pro | CHECKPOINT json recall @turn 2 | prompt=10020 | pass=True | flags=[]\nqwen4-q2pro | filler 3/6 | prompt=15013 | ok=True | 5.296s\nqwen4-q2pro | filler 4/6 | prompt=19921 | ok=True | 5.326s\nqwen4-q2pro | CHECKPOINT tool call @turn 4 | prompt=20301 | pass=True | flags=[]\nqwen4-q2pro | filler 5/6 | prompt=24951 | ok=True | 5.598s\nqwen4-q2pro | filler 6/6 | prompt=29859 | ok=True | 5.438s\nqwen4-q2pro | CHECKPOINT xml recall @turn 6 | prompt=29928 | pass=True | flags=[]\nqwen4-q2pro | CHECKPOINT code facts @turn 6 | prompt=30044 | pass=True | flags=[]\nqwen4-q2pro | long generation | prompt=30159 | bullets=14 | pass=True | flags=[]\nqwen4-q2pro | cache isolation | ok=True | ['CACHE-MTAHOV', 'CACHE-XELSZG']\nqwen4-q2pro | concurrent isolation | ok=True | wall=16.42s\n",
+      "ok": true
+    }
+  },
+  "ok": true,
+  "failures": [],
+  "elapsed_s": 1782.5
+}

@@ -1,6 +1,6 @@
 {
   "schema": "shifter-gfx11-hx370-35w-comparison-v1",
-  "date": "2026-12-23",
+  "date": "2026-12-24",
   "hardware": {
     "host": "HX 370 test machine",
     "apu": "AMD Ryzen AI 9 HX 370",
@@ -11,29 +11,29 @@
     "power_w": 35
   },
   "protocol": {
-    "decode": "hx/http_bench.py; 12 samples/task; ~2.7K prompt tokens; 128 output tokens; greedy T=0; no thinking; one request at a time; serial.",
+    "decode": "hx/http_bench.py; 12 samples/task; ~2.7K prompt tokens; 128 output tokens; greedy T=0; no thinking; serial. Q2-PRO + mtp3-q2pro-ft measured with paired release bracketing due run-to-run thermal drift (within +/-3%).",
     "prefill": "hx/ctx_http.py; cold prompt (unique nonce); 32 output tokens; sizes 4K/16K/32K.",
-    "quality": "hx/eval.py: MMLU-300 (32 tokens, stop newline, strict parser) + GSM8K-100 (1024 tokens, strict #### parser); greedy; no thinking; seed 1234; raw JSONL in evals/; same protocol for all three runtimes",
+    "quality": "hx/eval.py: MMLU-300 (32 tokens, stop newline, strict parser) + GSM8K-100 (1024 tokens, strict #### parser); greedy; no thinking; seed 1234; raw JSONL in evals/. Primary current release = qwen4-q2pro; legacy smooth12 files kept.",
     "context": "Server configured with capacity 262144; memory bars separate model weights, runtime/workspace/state and full-context KV/QSA; shifter values from engine allocation logs and live /debug/memory."
   },
   "decode": {
     "shifter-gfx11": {
       "code": {
-        "mean": 63.76,
-        "min": 56.76,
-        "max": 70.21,
+        "mean": 62.93,
+        "min": 56.19,
+        "max": 70.14,
         "n": 12
       },
       "prose": {
-        "mean": 56.3,
-        "min": 48.1,
-        "max": 66.85,
+        "mean": 54.83,
+        "min": 47.96,
+        "max": 63.37,
         "n": 12
       },
       "copy": {
-        "mean": 107.76,
-        "min": 98.07,
-        "max": 114.82,
+        "mean": 104.83,
+        "min": 92.86,
+        "max": 111.14,
         "n": 12
       }
     },
@@ -77,24 +77,24 @@
         "n": 12
       }
     },
-    "notes": "35 W via hx/http_bench.py --reps 12 --n 128 --sizes 6200; 12 samples/task."
+    "notes": "35 W via hx/http_bench.py --reps 12 --n 128 --sizes 6200; 12 samples/task. Q2-PRO+ft160 mean vs paired release bracketing (63.0/55.6/106.1): code -0.1%, prose -1.4%, copy -1.2%. Legacy checkpoint 63.8/56.3/107.8."
   },
   "prefill": {
     "shifter-gfx11": [
       {
-        "tokens": 4144,
-        "tok_s": 960,
-        "ttft_s": 4.32
+        "tokens": 4132,
+        "tok_s": 986,
+        "ttft_s": 4.2
       },
       {
-        "tokens": 16432,
-        "tok_s": 1060,
-        "ttft_s": 15.51
+        "tokens": 16420,
+        "tok_s": 1067,
+        "ttft_s": 15.4
       },
       {
-        "tokens": 32816,
-        "tok_s": 1059,
-        "ttft_s": 30.98
+        "tokens": 32804,
+        "tok_s": 1065,
+        "ttft_s": 30.8
       }
     ],
     "shifter-780m": [
@@ -131,39 +131,39 @@
         "ttft_s": 81.6
       }
     ],
-    "notes": "Cold prefill 35 W two cold passes: 4K 938-982 tok/s, 16K 1056-1063, 32K 1059; prompt tokens ~4144/16432/32816. Baselines on same machine/protocol."
+    "notes": "Cold prefill 35 W two cold passes for Q2-PRO: 4K 986, 16K 1067, 32K 1065 tok/s (legacy checkpoint 960/1060/1059). Baselines on same machine/protocol."
   },
   "quality": {
     "shifter-gfx11": {
       "mmlu": {
-        "correct": 234,
+        "correct": 232,
         "n": 300,
-        "pct": 78.0,
+        "pct": 77.33,
         "ci95": [
-          72.97,
-          82.32
+          72.27,
+          81.71
         ],
-        "trunc": 1,
-        "no_fmt": 8
+        "trunc": 3,
+        "no_fmt": 18
       },
       "gsm": {
-        "correct": 96,
+        "correct": 97,
         "n": 100,
-        "pct": 96.0,
+        "pct": 97.0,
         "ci95": [
-          90.16,
-          98.43
+          91.55,
+          98.97
         ],
-        "trunc": 0,
+        "trunc": 1,
         "no_fmt": 1
       },
       "combined": {
-        "correct": 330,
+        "correct": 329,
         "n": 400,
-        "pct": 82.5,
+        "pct": 82.25,
         "ci95": [
-          78.47,
-          85.91
+          78.2,
+          85.68
         ]
       }
     },
@@ -189,19 +189,19 @@
           "n": 10,
           "correct": 10,
           "ok": 1.0,
-          "avg_s": 0.964
+          "avg_s": 1.084
         },
         "json_schema": {
           "n": 6,
           "correct": 6,
           "ok": 1.0,
-          "avg_s": 0.739
+          "avg_s": 0.808
         },
         "code_edit": {
           "n": 6,
           "correct": 6,
           "ok": 1.0,
-          "avg_s": 0.82
+          "avg_s": 0.852
         },
         "total": {
           "n": 22,
@@ -260,7 +260,7 @@
         }
       }
     },
-    "notes": "Quality evaluation (MMLU-300 + GSM8K-100 + 22-case agentic), greedy/no-thinking, seed 1234. Small 300/100 sample, indicative only. Agentic smoke 22/22 for all three.",
+    "notes": "Quality evaluation (MMLU-300 + GSM8K-100 + 22-case agentic), greedy/no-thinking, seed 1234. Primary current release Q2-PRO: 232/300, 97/100, combined 329/400, agentic 22/22. Legacy smooth12: 234/300, 96/100, combined 330/400, agentic 22/22. Small 300/100 sample, indicative only; baselines 22/22 agentic.",
     "shifter-780m": {
       "mmlu": {
         "correct": 231,
@@ -332,17 +332,17 @@
     "capacity_tokens": 262144,
     "usable_gib": 26.0,
     "shifter-gfx11": {
-      "weights_gib": 12.38,
-      "weights_note": "MoE experts 10.97 GiB + dense INT8 kept 0.12 GiB + LUT3/dq 0.63 GiB + other/MTP ~0.66 GiB; duplicated dense INT8 copies dropped",
+      "weights_gib": 11.07,
+      "weights_note": "Q2-PRO MoE experts 9.66 GiB + dense INT8 kept 0.12 GiB + LUT3/dq 0.64 GiB + other/MTP; legacy checkpoint 12.38 GiB arenas",
       "runtime_gib": 1.65,
-      "resident_gib": 14.03,
-      "runtime_note": "resident 14.03 GiB minus arenas 12.38 GiB = 1.65 GiB (includes 63 MiB state; attention partial bounded by PartMaxTokens=1280)",
+      "resident_gib": 12.72,
+      "runtime_note": "Q2-PRO resident 12.72 GiB minus arenas 11.07 GiB = 1.65 GiB (includes 63 MiB state; attention partial bounded by PartMaxTokens=1280); legacy resident 14.03 GiB",
       "kv_gib": 1.72,
       "kv_mib": 1760,
-      "total_gib": 15.75,
-      "headroom_gib": 10.25,
+      "total_gib": 14.44,
+      "headroom_gib": 11.56,
       "kv_type": "Q4 rows, block-shared sparse paged (7,040 B/token)",
-      "context_status": "configured capacity 262144; verified filled 260K single-slot (7/7 needles+multi-hop), 32 GB 2x128K/4x70K/4x128K concurrent, 24 GB cap-sim 1x256K/2x128K/1x128K/2x64K under 17.5 GiB cap",
+      "context_status": "configured capacity 262144; Q2-PRO verified 32 GB 4x192K (768K tokens), 4x128K, 2x128K, 4x70K, 1x256K; 24 GB cap-sim 4x128K (512K tokens), 1x256K, 2x128K, 1x128K, 2x64K; 16 GB experimental cap-sim 1x8K; real 24/16 GB hardware pending",
       "chunk_default": 2048,
       "chunk_measurements": {
         "4096": {
@@ -369,7 +369,7 @@
           "total_gib": 14.8,
           "local_prefill_4k_tok_s": 785.6
         },
-        "note": "Resident values include 12.38 GiB weight arenas and bounded attention scratch; local prefill tok/s from R9700 bench."
+        "note": "Resident values in this table are legacy checkpoint (R9700 bench); Q2-PRO measured on HX 370: chunk2048 12.72 GiB, chunk512 11.73 GiB, chunk128 11.50 GiB (capacity4096, session-slots0)."
       },
       "kv64/snapshot note": ": resident 14.03 GiB; full 256K nominal 15.75 GiB; device-local heap 20.67 GiB leaves ~4.9 GiB before snapshots; KV/QSA 7,040 B/token in shared 4096-token blocks"
     },
@@ -401,13 +401,13 @@
       "headroom_gib": 7.3,
       "context_status": "loaded + smoke-tested at 262144 with lazy Engram + Q8 KV; Engram shard 10.73 GiB stays lazy/mmap on disk"
     },
-    "notes": "Memory accounting at 262,144 positions on a 32 GB HX 370. Engine resident 14.03 GiB (12.38 arenas + 1.65 runtime); nominal 256K total 15.75 GiB vs 20.67 GiB Vulkan device-local heap (4.92 GiB before snapshots); block-shared KV/QSA 7,040 B/token. Long-context verified 32K/64K/260K needles + multi-hop; profiles 32GB 1x256K/2x128K/4x64K/4x70K/4x128K, 24GB cap-sim 1x256K/2x128K/1x128K/2x64K. Full-block sharing, disk V2 pin load 0.03 s / resume 0.56 s. Local R9700 chunk bench: 4096/2048/1024/512 resident 15.30/14.03/13.40/13.08 GiB, prefill 975/1046/979/786 tok/s."
+    "notes": "Memory accounting at 262,144 positions on a 32 GB HX 370. Q2-PRO resident 12.72 GiB (arenas 11.07 + runtime 1.65); nominal 256K total 14.44 GiB vs 20.67 GiB Vulkan device-local heap (6.23 GiB before snapshots); legacy resident 14.03 GiB. Block-shared KV/QSA 7,040 B/token. Long-context verified 32K-260K needles + multi-hop; profiles 32GB 4x192K/4x128K/1x256K/2x128K/4x64K/4x70K, 24GB cap-sim 4x128K/1x256K/2x128K/1x128K/2x64K, 16GB cap-sim experimental 1x8K."
   },
   "runtimes": {
     "shifter-gfx11": {
       "engine": "shifter-gfx11 build/engine sha256 588bb70256b763f8923a015db4ba6b57261a25e1206bfdf309bb16f1564b663f",
-      "model": "qwen4-e1-smooth12 (EXL3 2.5/3.0 bpw hybrid) + LUT3-G64-v2 + E5-6K routers + mtp3-e6-balanced + KV Q4 + HX_HC_UP_I4 + 262144",
-      "config": "35 W, single-slot HTTP, MTP K=4, 65536 shortlist, HX_LOOKUP=1, HX_HEAD_CASCADE=0, default layersPerSubmit=4"
+      "model": "qwen4-q2pro (Q2-PRO EXL3 2.0/2.5/3.0 bpw, expert avg 2.50) + mtp3-q2pro-ft + LUT3-G64-v2 + E5-6K routers + KV Q4 + HX_HC_UP_I4 + 262144 (legacy qwen4-e1-smooth12 also published)",
+      "config": "35 W, single-slot HTTP, MTP K=4, 65536 shortlist, HX_LOOKUP=1, HX_HEAD_CASCADE=0, default layersPerSubmit=4; paired release bracketing within +/-3%"
     },
     "shifter-780m": {
       "engine": "upstream build/upstream sha256 0af9218e59e9f3bfac33b7b0c09c13f875a9db5f3024c6901227836d000cd2a9",
@@ -423,25 +423,25 @@
   "multi_slot": {
     "shifter-gfx11": {
       "decode_batch_steady": {
-        "B2": 64.5,
-        "B3": 82.5,
+        "B2": 63.8,
+        "B3": 78.6,
         "B4": 88.7,
         "per_slot": {
-          "B2": 32.3,
-          "B3": 27.5,
+          "B2": 31.9,
+          "B3": 26.2,
           "B4": 22.2
         },
         "speedup_vs_single_code": {
           "B2": 1.01,
-          "B3": 1.29,
-          "B4": 1.39
+          "B3": 1.25,
+          "B4": 1.41
         },
         "protocol": "direct engine decode_batch, 35 W, median 12 rounds; aggregate = sum across slots"
       },
       "decode_batch_spec_k_at100": {
-        "B2K2": 102.3,
-        "B2K3": 108.1,
-        "B4K1": 108.6,
+        "B2K2": 104.0,
+        "B2K3": 109.6,
+        "B4K1": 112.4,
         "note": "conditional on acceptance"
       },
       "long_profiles": {
@@ -484,62 +484,85 @@
           "ok": "2/2",
           "wall_s": 295.94,
           "note": "15.93 GiB allocated under 17.5 GiB cap"
+        },
+        "32gb_4x192k": {
+          "ok": "4/4",
+          "wall_s": 934.05,
+          "note": "Q2-PRO; 192,023 tok each; 768K total; peak 18.81 GiB; min free 1.96 GiB"
+        },
+        "cap_4x128k": {
+          "ok": "4/4",
+          "wall_s": 602.18,
+          "note": "Q2-PRO under 17.5 GiB cap; 512K total; peak 16.65 GiB; min free 4.43 GB"
+        },
+        "cap16_1x8k": {
+          "ok": "1/1",
+          "wall_s": 9.7,
+          "note": "Q2-PRO experimental 12 GiB cap; chunk512; capacity8192; 1 slot; 8,023 tok"
         }
       },
       "single_slot_reference": {
-        "code_mean": 63.76,
-        "prose_mean": 56.3,
-        "copy_mean": 107.76,
-        "note": "HTTP 12 samples/task; code mean used as reference line"
+        "code_mean": 62.93,
+        "prose_mean": 54.83,
+        "copy_mean": 104.83,
+        "note": "Q2-PRO+ft160 HTTP 12 samples/task; paired release baseline 63.0/55.6/106.1; code mean used as reference line"
       },
-      "note_http_e2e": "HTTP end-to-end wall times include cold prefill and staggered turns; they are latency measurements, not steady-state decode throughput, and are not mixed into the aggregate chart."
+      "note_http_e2e": "HTTP end-to-end wall times include cold prefill and staggered turns; they are latency measurements, not steady-state decode throughput, and are not mixed into the aggregate chart.",
+      "notes": "35 W HX 370; Q2-PRO primary. Aggregate decode is sum of steady-state tokens/s across active slots; active multi-batch concurrency capped at 4 slots; per-slot speed and speedup vs single-slot code mean in aggregate chart. Direct decode_batch/spec are not HTTP end-to-end."
     },
     "notes": "35 W HX 370; aggregate decode is sum of steady-state tokens/s across active slots; per-slot speed and speedup vs single-slot code mean shown in the aggregate chart."
   },
   "context_profiles": {
-    "note": "Long-context memory profiles (KV/QSA 7,040 B/token in shared 4096-token blocks + 63.1 MiB state per active slot; engine base ~14.03 GiB).",
+    "note": "Long-context memory profiles (KV/QSA 7,040 B/token in shared 4096-token blocks + 63.1 MiB state per active slot; Q2-PRO engine base ~12.72 GiB; legacy ~14.03 GiB).",
     "32gb": [
       {
+        "profile": "4\u00d7192K",
+        "approx_total_gib": 18.81,
+        "status": "Q2-PRO verified concurrent max: 4/4, 768K tokens total, wall 934 s, peak 18.81 GiB, >=1.96 GiB free"
+      },
+      {
         "profile": "1\u00d7256K",
-        "approx_total_gib": 15.8,
-        "status": "verified single-slot: 260,023 tokens 7/7 needles + multi-hop; 64 blocks"
+        "approx_total_gib": 14.6,
+        "status": "verified single-slot: 260,023 tokens 7/7 needles + multi-hop"
       },
       {
         "profile": "2\u00d7128K",
-        "approx_total_gib": 15.9,
-        "status": "verified concurrent: 2/2, wall 293.96 s"
+        "approx_total_gib": 14.8,
+        "status": "verified concurrent (legacy 2/2 294 s; Q2-PRO more margin)"
       },
       {
-        "profile": "4\u00d764K / 4\u00d770K",
-        "approx_total_gib": 16.4,
-        "status": "verified concurrent: 4/70K 4/4, wall 315.76 s; 4\u00d764K covered"
-      },
-      {
-        "profile": "4\u00d7128K",
-        "approx_total_gib": 18.5,
-        "status": "verified P3-1: 4/4, wall 597.03 s; free ~2.0 GiB"
+        "profile": "4\u00d764K / 4\u00d770K / 4\u00d7128K",
+        "approx_total_gib": -2.6000000000000014,
+        "status": "verified concurrent (4\u00d770K 4/4 316 s; 4\u00d7128K 4/4 597 s legacy)"
       }
     ],
     "24gb": [
       {
-        "profile": "1\u00d7128K",
-        "approx_total_gib": 15.3,
-        "status": "verified under 17.5 GiB cap: 1/1, wall 128.04 s; real 24 GB hardware pending"
-      },
-      {
-        "profile": "2\u00d764K",
-        "approx_total_gib": 15.4,
-        "status": "verified under 17.5 GiB cap: 2/2, wall 142.04 s; real 24 GB hardware pending"
+        "profile": "4\u00d7128K",
+        "approx_total_gib": 16.65,
+        "status": "Q2-PRO verified concurrent max under 17.5 GiB cap: 4/4, 512K tokens, wall 602 s, >=4.43 GB free; real 24 GB hardware pending"
       },
       {
         "profile": "1\u00d7256K",
-        "approx_total_gib": 15.8,
-        "status": "verified under 17.5 GiB cap: 1/1, wall 287.41 s; 15.82 GiB allocated; real 24 GB hardware pending"
+        "approx_total_gib": 14.6,
+        "status": "verified 260K needles 7/7+multi-hop; <17.5 GiB cap; real 24 GB hardware pending"
       },
       {
         "profile": "2\u00d7128K",
-        "approx_total_gib": 15.9,
-        "status": "verified under 17.5 GiB cap: 2/2, wall 295.94 s; 15.93 GiB allocated; real 24 GB hardware pending"
+        "approx_total_gib": 15.0,
+        "status": "verified under 17.5 GiB cap; real 24 GB hardware pending"
+      },
+      {
+        "profile": "1\u00d7128K / 2\u00d764K",
+        "approx_total_gib": 14.6,
+        "status": "verified under 17.5 GiB cap; real 24 GB hardware pending"
+      }
+    ],
+    "16gb": [
+      {
+        "profile": "1\u00d78K",
+        "approx_total_gib": 11.9,
+        "status": "Q2-PRO experimental cap-sim 12 GiB, chunk512, capacity8192, 1 slot; real 16 GB hardware not validated"
       }
     ]
   }

@@ -61,6 +61,28 @@ class StringArgumentsTest(unittest.TestCase):
         self.assertEqual([json.loads(c["function"]["arguments"]) for c in calls],
                          [{"path": "a", "content": "1"}, {"n": 2}])
 
+    def test_fenced_json_tool_fallback(self):
+        doc_tools = [{"type": "function", "function": {"name": "edit_file", "parameters": {
+            "type": "object", "properties": {"path": {"type": "string"}, "target": {"type": "string"},
+                                             "replacement": {"type": "string"}},
+            "required": ["path", "target", "replacement"]}}}]
+        text = '```json\n{\n  "path": "src/engine/cache.py",\n  "target": "cache = None",\n  "replacement": "cache = {}"\n}\n```'
+        content, calls = serve.parse_tool_calls(text, doc_tools)
+        self.assertEqual(content, "")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["function"]["name"], "edit_file")
+        self.assertEqual(json.loads(calls[0]["function"]["arguments"]),
+                         {"path": "src/engine/cache.py", "target": "cache = None", "replacement": "cache = {}"})
+
+    def test_fenced_json_fallback_requires_matching_schema_and_tools(self):
+        text = '```json\n{"path": "a", "target": "b", "replacement": "c"}\n```'
+        self.assertEqual(serve.parse_tool_calls(text, None)[1], [])
+        self.assertEqual(serve.parse_tool_calls(text, TOOLS)[1], [])
+        self.assertEqual(serve.parse_tool_calls(text, TOOLS)[0], text)
+        # prose around JSON is not silently converted
+        prose = "Here you go:\n" + text
+        self.assertEqual(serve.parse_tool_calls(prose, TOOLS)[1], [])
+
 
 if __name__ == "__main__":
     unittest.main()

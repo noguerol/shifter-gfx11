@@ -1,0 +1,144 @@
+{
+  "label": "qwen4-q2pro",
+  "model": "qwen4-q2pro + mtp3-q2pro-ft",
+  "hardware": "HX 370 / Radeon 890M (gfx1150), 32 GB, 35 W",
+  "date": "2026-12-24",
+  "single_decode": {
+    "protocol": "hx/http_bench.py; 12 samples/task; sizes 6200; n=128; greedy; paired release bracketing",
+    "q2pro": {
+      "code": {
+        "mean": 62.93,
+        "min": 56.19,
+        "max": 70.14
+      },
+      "prose": {
+        "mean": 54.83,
+        "min": 47.96,
+        "max": 63.37
+      },
+      "copy": {
+        "mean": 104.83,
+        "min": 92.86,
+        "max": 111.14
+      }
+    },
+    "release_bracketing": {
+      "runs": [
+        {
+          "code": 64.05,
+          "prose": 56.86,
+          "copy": 107.14
+        },
+        {
+          "code": 61.89,
+          "prose": 54.34,
+          "copy": 105.11
+        }
+      ],
+      "mean": {
+        "code": 62.97,
+        "prose": 55.6,
+        "copy": 106.13
+      },
+      "delta_pct": {
+        "code": -0.07,
+        "prose": -1.39,
+        "copy": -1.22
+      }
+    },
+    "legacy_campaign": {
+      "code": 63.8,
+      "prose": 56.3,
+      "copy": 107.8
+    }
+  },
+  "prefill_cold": {
+    "protocol": "hx/ctx_http.py; sizes 4K/16K/32K; 32 output tokens",
+    "q2pro": [
+      {
+        "tokens": 4132,
+        "tok_s": 986,
+        "ttft_s": 4.2
+      },
+      {
+        "tokens": 16420,
+        "tok_s": 1067,
+        "ttft_s": 15.4
+      },
+      {
+        "tokens": 32804,
+        "tok_s": 1065,
+        "ttft_s": 30.8
+      }
+    ],
+    "legacy": [
+      {
+        "tokens": 4144,
+        "tok_s": 960,
+        "ttft_s": 4.32
+      },
+      {
+        "tokens": 16432,
+        "tok_s": 1060,
+        "ttft_s": 15.51
+      },
+      {
+        "tokens": 32816,
+        "tok_s": 1059,
+        "ttft_s": 30.98
+      }
+    ]
+  },
+  "direct_multislot": {
+    "protocol": "direct engine decode_batch/decode_batch_spec_k; 35 W; 12/8 rounds; paired release bracketing",
+    "q2pro": {
+      "decode_batch": {
+        "B2": 63.8,
+        "B3": 78.6,
+        "B4": 88.7
+      },
+      "spec_at100": {
+        "B2K2": 104.0,
+        "B2K3": 109.6,
+        "B4K1": 112.4
+      }
+    },
+    "release_bracketing": {
+      "decode_batch": {
+        "runs": [
+          [
+            67.3,
+            82.4,
+            88.1
+          ],
+          [
+            62.8,
+            75.4,
+            86.8
+          ]
+        ],
+        "mean": {
+          "B2": 65.05,
+          "B3": 78.9,
+          "B4": 87.45
+        },
+        "delta_pct": {
+          "B2": -1.9,
+          "B3": -0.4,
+          "B4": 1.4
+        }
+      },
+      "spec_mean": {
+        "B2K2": 101.9,
+        "B2K3": 107.15,
+        "B4K1": 107.45
+      }
+    }
+  },
+  "base_no_mtp_decode": {
+    "release_tok_s": 38.3,
+    "q2pro_tok_s": 38.3,
+    "note": "prompt 512 tok; 127 tokens; --prefill --gen 128; EXL3 2.0/2.5/3.0 kernel parity"
+  },
+  "notes": "Sequential 35 W runs showed thermal drift; Q2-PRO was bracketed by release runs; within +/-3 % per task."
+}

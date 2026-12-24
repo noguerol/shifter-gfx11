@@ -344,7 +344,7 @@ def chart_quality(theme: dict) -> str:
 
     out += footnotes(theme, [
         "All three runtimes evaluated with the same protocol: MMLU-300 (32 tokens, stop newline, strict parser), GSM8K-100 (1024 tokens); greedy, no thinking; raw JSONL + dataset hashes in evals/.",
-        "MMLU / GSM8K counts: shifter-gfx11 234/300 + 96/100; shifter-780m 231/300 + 97/100; llama.cpp 226/300 + 96/100 (MMLU trunc 1/1/5; no-fmt 8/6/23).",
+        "MMLU / GSM8K counts (Q2-PRO primary): shifter-gfx11 232/300 + 97/100; stock shifter-780m 231/300 + 97/100; llama.cpp 226/300 + 96/100 (MMLU trunc 3/1/5; no-fmt 18/6/23). Legacy 3.0 bpw: 234/300 + 96/100.",
         "Small 300/100 sample, indicative only; whiskers = 95% Wilson CI. Agentic smoke suite (10 tool calls + 6 JSON + 6 code edits): all three runtimes score 22/22.",
     ], 438, 17)
     out.append("</svg>")
@@ -400,11 +400,11 @@ def chart_aggregate(theme: dict) -> str:
     out.append(t(x1 - 4, yr - 7, f"single-slot code mean {ref:.1f} tok/s", 9.4, 600, "#cf222e", "end"))
     # conditional spec note
     out.append(t(x0, 430, "Speculative verify @100% acceptance (conditional, not expected throughput): "
-                         "B2K2 102.3 · B2K3 108.1 · B4K1 108.6 tok/s", 10.0, 500, theme["muted"]))
+                         "B2K2 104.0 · B2K3 109.6 · B4K1 112.4 tok/s", 10.0, 500, theme["muted"]))
     out += footnotes(theme, [
         "Direct decode_batch steady-state at 35 W, median of 12 rounds; aggregate tokens/s = sum of tokens from all active slots per second; per-slot = aggregate / B.",
-        "Reference line: single-slot code mean 63.8 tok/s (HTTP 12 samples/task); single-slot prose 56.3 and copy 107.8 tok/s.",
-        "Scaling is memory-bandwidth limited: B=2 64.5 (1.01×), B=3 82.5 (1.29×), B=4 88.7 (1.39×); per-slot drops 32.3 → 27.5 → 22.2 tok/s.",
+        "Reference line: Q2-PRO single-slot code mean 62.9 tok/s (HTTP 12 samples/task); prose 54.8 and copy 104.8 tok/s.",
+        "Scaling is memory-bandwidth limited: B=2 63.8 (1.01×), B=3 78.6 (1.25×), B=4 88.7 (1.41×); per-slot drops 31.9 → 26.2 → 22.2 tok/s. Paired release B2/B3/B4: 65.1/78.9/87.5.",
         "HTTP multi-slot end-to-end wall time includes cold prefill and staggered turns; it is not decode throughput and is not used in this chart.",
     ], 462, 17)
     out.append("</svg>")
@@ -452,7 +452,7 @@ def chart_context(theme: dict) -> str:
                      theme["muted"] if v != 26 else theme["text"], anchor))
 
     rows = [
-        ("shifter-gfx11", "shifter-gfx11", "262,144 configured · Q4 KV · nominal 18.2"),
+        ("shifter-gfx11", "shifter-gfx11", "262,144 configured · Q4 KV · nominal 14.4"),
         ("shifter-780m", "shifter-780m", "262,144 configured · FP16 KV · nominal 23.5"),
         ("llama.cpp", "llama.cpp b13327", "262,144 configured · Q8 KV · nominal ~18.7"),
     ]
@@ -502,12 +502,12 @@ def chart_context(theme: dict) -> str:
         out.append(t(hx + hw / 2, cy + 4, f'{d["headroom_gib"]:.1f} GiB free', 9.6, 500, theme["muted"], "middle"))
 
     out += footnotes(theme, [
-        "Filled context is verified to 260K on 32 GB; configured capacity is 262,144. Vulkan device-local heap is 20.67 GiB: nominal 15.75 GiB leaves 4.92 GiB before snapshots; KV/QSA 7,040 B/token in shared 4096-token blocks.",
-        "shifter weights = arenas (13.60 / 13.70 GiB); runtime = resident minus arenas at default chunk=2048 (2.16 / 3.42 GiB); 4096 was 3.43, 1024=1.53, 512=1.21 GiB (Radeon PRO R9700 test bench).",
-        "KV/QSA at full 256K (lazy committed): 2,464 MiB Q4 vs 6,512 MiB FP16. llama.cpp: first shard 16.03 GiB − 0.45 GiB ignored blk.40 MTP tensors = 15.58 GiB effective weights.",
+        "Q2-PRO verified to 4×192K / 1×260K on 32 GB; capacity 262,144. Vulkan device-local heap 20.67 GiB: nominal 14.44 GiB leaves 6.23 GiB before snapshots; KV/QSA 7,040 B/token in shared 4096-token blocks.",
+        "Q2-PRO weights = arenas 11.07 GiB (MoE experts 9.66); runtime = resident minus arenas at default chunk=2048 = 1.65 GiB (resident 12.72 GiB). Legacy checkpoint: 12.38 arenas / 14.03 GiB.",
+        "KV/QSA at full 256K (lazy committed): 1,760 MiB Q4 vs 6,512 MiB FP16. llama.cpp: first shard 16.03 GiB − 0.45 GiB ignored blk.40 MTP tensors = 15.58 GiB effective weights.",
         "llama.cpp: Q8 KV ≈ 2.66 GiB (derived); workspace ≈ 0.46 GiB* is the residual from observed 18–19 GiB host use. Its 10.73 GiB Engram shard stays lazy/mmap on disk.",
         "* Without --lazy-mode -ot per_layer_token_embd=CPU, llama-server OOM-kills on 26 GiB. Headroom shown against 26 GiB OS usable; Vulkan device-local heap is 20.67 GiB.",
-        "shifter-gfx11 weights+KV = 14.10 GiB vs llama.cpp ≈ 18.24 GiB; default chunk=2048 runtime 1.65 GiB, total 15.75 GiB.",
+        "Q2-PRO weights+KV = 12.79 GiB vs llama.cpp ≈ 18.24 GiB; default chunk=2048 runtime 1.65 GiB, total 14.44 GiB.",
     ], 408, 18)
     out.append("</svg>")
     return "\n".join(out) + "\n"
@@ -522,7 +522,7 @@ def chart_context_verified(theme: dict) -> str:
         "Long-context verification on HX 370 (35 W)",
         "Filled prompt lengths · blue = pass · dashed = configured capacity 262,144",
         h,
-        "Bar chart: 32K, 64K, 96K, 128K and 260K filled prompts pass; 262,144 is configured capacity; profiles include 1x256K, 2x128K, 4x64K/4x70K/4x128K on 32 GB and 1x256K/2x128K under the 24 GB cap.",
+        "Bar chart: 32K, 64K, 98K, 130K and 256K filled prompts pass; 262,144 is configured capacity; profiles include 4x192K, 1x256K, 2x128K, 4x128K on 32 GB and 4x128K under the 24 GB cap.",
     )
     x0, x1, ytop, ybot = 140.0, 912.0, 110.0, 390.0
     xmax = 270000.0
@@ -551,8 +551,8 @@ def chart_context_verified(theme: dict) -> str:
         out.append(t(xx(toks) + 8, cy + 4, f"{toks:,} tok · {detail}", 9.6, 500, theme["muted"], "start"))
     out += footnotes(theme, [
         "Long-context needle matrix: 4 contexts × 7 positions (2–98%) pass 28/28 needles + 4/4 multi-hop; 260K passes 7/7 + 1/1 multi-hop.",
-        "Memory profiles: 32 GB 1×256K (260K 7/7 needles), 2×128K (2/2, 294 s), 4×70K (4/4, 316 s), 4×128K (P3-1 4/4, 597 s).",
-        "24 GB cap (17.5 GiB): 1×256K (1/1, 287 s) and 2×128K (2/2, 296 s), plus 1×128K and 2×64K; real 24 GB hardware validation pending.",
+        "Memory profiles (Q2-PRO): 32 GB 4×192K (4/4, 768K tokens, 934 s), 4×128K, 2×128K, 4×70K, 1×256K (260K 7/7 needles+multi-hop).",
+        "24 GB cap (17.5 GiB): 4×128K (4/4, 512K tokens, 602 s, peak 16.65 GiB), 1×256K, 2×128K, 1×128K, 2×64K; 16 GB cap-sim experimental 1×8K (chunk512). Real 24/16 GB hardware pending.",
     ], 448, 17)
     out.append("</svg>")
     return "\n".join(out) + "\n"
