@@ -44,7 +44,7 @@ class TestReleaseContracts(unittest.TestCase):
     def test_exclusive_long_request_drains_mb_without_wiping_caches(self):
         class E:
             def __init__(self):
-                self.lock = threading.RLock()
+                self.lock = threading.Lock()
                 self._mb_reqs = {}
                 self.calls = []
             def call(self, **kw):
