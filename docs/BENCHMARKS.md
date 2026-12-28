@@ -73,10 +73,12 @@ needles 32K/64K/130K (7/7 + multi-hop each) and hygiene, **but regressed quality
 MMLU-300 215/300 = 71.67 % (CI 66.32–76.47) vs 232/300 = 77.33 % (CI 72.27–81.71),
 GSM8K-100 95/100 = 95.0 % vs 97/100 = 97.0 %, combined 310/400 = 77.5 % vs
 329/400 = 82.25 %. It was therefore **rejected and rolled back** to the production
-profile (`HX_QSA_TOPP=128`, prefill top-8, `chunk=2048`). Why the other sweeps are not
-default: `chunk=4096/8192` add +1.27/+3.8 GiB and do not fit the verified 4×192K
-(20.67 GiB device-local heap) or 24 GB cap profiles; top-5 is a quality risk; the
-direct sweep excludes HTTP/tokenization and MTP prompt-tail KV work. Separately,
+profile (`HX_QSA_TOPP=128`, prefill top-8, `chunk=2048`). `chunk=4096` alone also
+failed the gate: HTTP prefill 1,052/1,114/1,126 tok/s (+5 %) and MMLU 232/300
+matched, but GSM8K dropped to 92/100 (1 trunc, 1 no_fmt) and resident grew
++1.27 GiB, so it was rejected. `chunk=8192` adds +3.8 GiB and does not fit the
+verified 4×192K (20.67 GiB device-local heap) or 24 GB cap profiles; top-5 is a
+quality risk; the direct sweep excludes HTTP/tokenization and MTP prompt-tail KV.
 Isolation (same build/35 W, HTTP): `HX_PREFILL_TOPK=6` alone gives
 1,065/1,137/1,140 tok/s (+7.1–9.2 %) and reproduces MMLU **215/300** (the MMLU
 regression culprit); `HX_QSA_TOPP=64` alone gives 1,000/1,082/1,082 tok/s
