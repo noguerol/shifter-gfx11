@@ -1,0 +1,3 @@
+{"prompt_tokens": 4132, "ttft_s": 4.2, "prefill_tok_s": 975, "out_tokens": 32, "decode_s": 0.8, "decode_tok_s": 38.7, "text": "Alice, una niña cansada de estar al borde de un río sin nada que hacer, sigue a un conejo "}
+{"prompt_tokens": 16420, "ttft_s": 15.5, "prefill_tok_s": 1062, "out_tokens": 32, "decode_s": 0.8, "decode_tok_s": 39.9, "text": "El texto es el inicio de *Alicia en el País de las Maravillas*, donde la protagonista sigu"}
+{"prompt_tokens": 32804, "ttft_s": 30.9, "prefill_tok_s": 1061, "out_tokens": 32, "decode_s": 0.6, "decode_tok_s": 48.4, "text": "El texto es el inicio de *Alicia en el País de las Maravillas* de Lewis Carroll, donde la "}

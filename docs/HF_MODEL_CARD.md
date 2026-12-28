@@ -20,7 +20,7 @@ pipeline_tag: text-generation
 ---
 
 <p align="center">
-  <img src="https://huggingface.co/off-engineering/Qwen4-35B-A3B-shifter-gfx11/resolve/main/off-shifter-gfx11-banner-1200.png" alt="OFF / shifter-gfx11 banner — Qwen4-35B-A3B Q2-PRO EXL3 on HX 370 at 35 W; 62.9 tok/s single-slot decode, 1,067 tok/s cold prefill, 88.7 tok/s multi-slot aggregate decode, 4×192K context on 32 GB, 77.3% MMLU, 97.0% GSM8K" width="100%">
+  <img src="https://huggingface.co/off-engineering/Qwen4-35B-A3B-shifter-gfx11/resolve/main/off-shifter-gfx11-banner-1200.png" alt="OFF / shifter-gfx11 banner — Qwen4-35B-A3B Q2-PRO EXL3 on HX 370 at 35 W; 64.6 tok/s single-slot decode, 1,061 tok/s cold prefill, 90.2 tok/s multi-slot aggregate decode, 4×192K context on 32 GB, 77.3% MMLU, 97.0% GSM8K" width="100%">
 </p>
 
 # Qwen4-35B-A3B — `shifter-gfx11` EXL3 checkpoints
@@ -54,14 +54,14 @@ APU limits: **memory bandwidth** and **24–32 GB shared RAM**.
 - **Overlays:** `lut3g64-v2.bin` (557 MiB, LUT3-G64 dense decode copies) and `e5_routers_top6_z8.bin` (40 MiB, distilled top-6 routers with original top-8 mass preserved). Optional at runtime, used for published numbers.
 - **Runtime:** sparse paged Q4 KV/QSA (`ENGINE_KV_Q4=1`, 7,040 B/token, 256K ≈ 1.72 GiB), QSA top-128 pool cap, INT4 HC up path, on-demand INT8 vision, block-shared prefix/session reuse, live heap/host guard, multi-slot continuous batching (max 4 active slots).
 
-## Measured (HX 370 / 890M, 35 W, 32 GB; Q2-PRO + `mtp3-q2pro-ft`)
+## Measured (HX 370 / 890M, 35 W, 32 GB; Q2-PRO + `mtp3-q2pro-ft`; speed rows refreshed 2026-12-28)
 
 | Metric | Result |
 | --- | ---: |
-| Single-slot decode — code / prose / copy | **62.9 / 54.8 / 104.8 tok/s** (paired legacy baseline 63.0 / 55.6 / 106.1; within ±3 %) |
-| Cold prefill — 4K / 16K / 32K | **986 / 1,067 / 1,065 tok/s** |
-| Multi-slot aggregate decode — B=2 / 3 / 4 | **63.8 / 78.6 / 88.7 tok/s** |
-| Multi-slot speculative verify @100 % acceptance | **104.0 / 109.6 / 112.4 tok/s** (B2K2 / B2K3 / B4K1; conditional) |
+| Single-slot decode — code / prose / copy | **64.6 / 55.3 / 104.5 tok/s** (refreshed 2026-12-28; previous campaign 62.9 / 54.8 / 104.8) |
+| Cold prefill — 4K / 16K / 32K | **975 / 1,062 / 1,061 tok/s** |
+| Multi-slot aggregate decode — B=2 / 3 / 4 | **63.7 / 79.6 / 90.2 tok/s** |
+| Multi-slot speculative verify @100 % acceptance | **101.9 / 108.3 / 110.9 tok/s** (B2K2 / B2K3 / B4K1; conditional) |
 | MMLU-300 / GSM8K-100 / combined / agentic | **77.33 % (232/300) / 97.0 % (97/100) / 82.25 % (329/400) / 22/22** |
 | Engine resident / arenas / KV+QSA at 256K | **12.72 GiB / 11.07 GiB / 1.72 GiB** (20.67 GiB device-local heap) |
 | Long context | **7/7 needles + multi-hop at 32K, 64K, 98K, 130K and 260K** |

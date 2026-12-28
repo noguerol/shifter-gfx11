@@ -220,7 +220,7 @@ def chart_decode(theme: dict) -> str:
     out += footnotes(theme, [
         "Bars = mean of 12 samples/task; whiskers = observed min–max. Serial HTTP, greedy, no thinking, same hx/http_bench.py prompts for all runtimes.",
         "llama.cpp: Unsloth UD-IQ3_XXS GGUF (3.06 bpw) + Q8 KV + lazy Engram (prefix cache active in HTTP decode run, decode rate unaffected). shifter-780m: stock EXL3 3 bpw.",
-        "Only shifter-gfx11 was tested multi-slot: 88.7 aggregate tok/s at B=4 in direct decode_batch (not directly comparable to single-slot HTTP means).",
+        "Only shifter-gfx11 was tested multi-slot: 90.2 aggregate tok/s at B=4 in direct decode_batch (not directly comparable to single-slot HTTP means).",
     ], 482, 17)
     out.append("</svg>")
     return "\n".join(out) + "\n"
@@ -400,11 +400,11 @@ def chart_aggregate(theme: dict) -> str:
     out.append(t(x1 - 4, yr - 7, f"single-slot code mean {ref:.1f} tok/s", 9.4, 600, "#cf222e", "end"))
     # conditional spec note
     out.append(t(x0, 430, "Speculative verify @100% acceptance (conditional, not expected throughput): "
-                         "B2K2 104.0 · B2K3 109.6 · B4K1 112.4 tok/s", 10.0, 500, theme["muted"]))
+                         "B2K2 101.9 · B2K3 108.3 · B4K1 110.9 tok/s", 10.0, 500, theme["muted"]))
     out += footnotes(theme, [
         "Direct decode_batch steady-state at 35 W, median of 12 rounds; aggregate tokens/s = sum of tokens from all active slots per second; per-slot = aggregate / B.",
-        "Reference line: Q2-PRO single-slot code mean 62.9 tok/s (HTTP 12 samples/task); prose 54.8 and copy 104.8 tok/s.",
-        "Scaling is memory-bandwidth limited: B=2 63.8 (1.01×), B=3 78.6 (1.25×), B=4 88.7 (1.41×); per-slot drops 31.9 → 26.2 → 22.2 tok/s. Paired release B2/B3/B4: 65.1/78.9/87.5.",
+        "Reference line: Q2-PRO single-slot code mean 64.6 tok/s (HTTP 12 samples/task); prose 55.3 and copy 104.5 tok/s.",
+        "Scaling is memory-bandwidth limited: B=2 63.7 (0.99×), B=3 79.6 (1.23×), B=4 90.2 (1.40×); per-slot drops 31.9 → 26.5 → 22.6 tok/s. Previous campaign B2/B3/B4: 63.8/78.6/88.7.",
         "HTTP multi-slot end-to-end wall time includes cold prefill and staggered turns; it is not decode throughput and is not used in this chart.",
     ], 462, 17)
     out.append("</svg>")

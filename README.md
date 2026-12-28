@@ -1,7 +1,7 @@
 # shifter-gfx11
 
 <p align="center">
-  <img src="docs/assets/off-shifter-gfx11-banner-1200.png" alt="OFF / shifter-gfx11 banner — Qwen4-35B-A3B Q2-PRO EXL3 on HX 370 at 35 W; 62.9 tok/s single-slot decode, 1,067 tok/s cold prefill, 88.7 tok/s multi-slot aggregate decode, 4×192K context on 32 GB, 77.3% MMLU, 97.0% GSM8K" width="100%">
+  <img src="docs/assets/off-shifter-gfx11-banner-1200.png" alt="OFF / shifter-gfx11 banner — Qwen4-35B-A3B Q2-PRO EXL3 on HX 370 at 35 W; 64.6 tok/s single-slot decode, 1,061 tok/s cold prefill, 90.2 tok/s multi-slot aggregate decode, 4×192K context on 32 GB, 77.3% MMLU, 97.0% GSM8K" width="100%">
 </p>
 
 Pure-Vulkan fork of [`busterwood/shifter-780m`](https://github.com/busterwood/shifter-780m), tuned for **Qwen4-35B-A3B coding agents** on unified-memory AMD APUs. No ROCm/HIP/CUDA.
@@ -39,10 +39,10 @@ Generic runtime/serving changes go upstream as small focused PRs; the calibrated
 
 | Metric | Result |
 | --- | ---: |
-| Single-slot decode — code / prose / copy | **62.9 / 54.8 / 104.8 tok/s** (paired release baseline 63.0 / 55.6 / 106.1; within ±3 %) |
-| Cold prefill — 4K / 16K / 32K | **986 / 1,067 / 1,065 tok/s** |
-| Multi-slot aggregate decode — B=2 / 3 / 4 | **63.8 / 78.6 / 88.7 tok/s** (direct `decode_batch`, median 12 rounds) |
-| Multi-slot speculative verify @100 % acceptance | **104.0 / 109.6 / 112.4 tok/s** (B2K2 / B2K3 / B4K1; conditional) |
+| Single-slot decode — code / prose / copy | **64.6 / 55.3 / 104.5 tok/s** (current-main 12-sample refresh; previous campaign 62.9 / 54.8 / 104.8) |
+| Cold prefill — 4K / 16K / 32K | **975 / 1,062 / 1,061 tok/s** |
+| Multi-slot aggregate decode — B=2 / 3 / 4 | **63.7 / 79.6 / 90.2 tok/s** (direct `decode_batch`, median 12 rounds) |
+| Multi-slot speculative verify @100 % acceptance | **101.9 / 108.3 / 110.9 tok/s** (B2K2 / B2K3 / B4K1; conditional) |
 | Quality — MMLU-300 / GSM8K-100 / combined / agentic | **77.33 % (232/300) / 97.0 % (97/100) / 82.25 % (329/400) / 22/22** |
 | Resident engine / arenas / KV+QSA at 256K | **12.72 GiB / 11.07 GiB / up to 1.72 GiB** (7,040 B/token; 20.67 GiB device-local heap) |
 | Long context | **7/7 needles + multi-hop at 32K, 64K, 98K, 130K and 260K** |
@@ -51,7 +51,7 @@ Generic runtime/serving changes go upstream as small focused PRs; the calibrated
 | Profiles | 32 GB: **4×192K**, 1×256K, 2×128K, 4×64K/70K, 4×128K; 24 GB cap-sim: **4×128K**, 1×256K, 2×128K, 1×128K, 2×64K; 16 GB cap-sim exp: 1×8K |
 | Shared prefix / resume | Full KV/QSA blocks shared via refcount; disk pin load **0.03 s**, restored prompt **0.56 s** |
 
-Legacy `qwen4-e1-smooth12` on the same machine: single-slot decode 63.8 / 56.3 / 107.8 tok/s, prefill 960 / 1,060 / 1,059 tok/s, MMLU 234/300 (78.0 %), GSM 96/100 (96.0 %), resident 14.03 GiB. Small quality sample; 95 % CIs overlap stock `shifter-780m` and `llama.cpp`. Full methodology/charts: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) · [`docs/charts/`](docs/charts/) · [`evals/README.md`](evals/README.md).
+Q2-PRO speed rows refreshed **2026-12-28** on the current main build (`build/engine` SHA-256 `0a5a3e93…`); quality and baseline rows are from the same-machine campaign. Legacy `qwen4-e1-smooth12` on the same machine: single-slot decode 63.8 / 56.3 / 107.8 tok/s, prefill 960 / 1,060 / 1,059 tok/s, MMLU 234/300 (78.0 %), GSM 96/100 (96.0 %), resident 14.03 GiB. Small quality sample; 95 % CIs overlap stock `shifter-780m` and `llama.cpp`. Full methodology/charts: [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) · [`docs/charts/`](docs/charts/) · [`evals/README.md`](evals/README.md).
 
 ## Quick start
 
@@ -134,7 +134,8 @@ docker run --rm --init -p 8000:8000 --device /dev/dri \
 
 - **Qwen4 runtime (opt-in):** added the windowed QSA top-K selector (`QWEN4_QSA_WINDOW=1`, ported from upstream #74 and adapted to runtime `HX_QSA_TOPP` 32..512; bit-identical selection vs CPU reference for topK 512/128/64). Added LUT2-G32 prefill expansion (`ENGINE_DENSE_SQ=2` + `HX_LUT2_PACK`) and INT8 duplicate dropping for `dqBits=2`; default remains LUT3-G64.
 - **Reproducible model tooling:** added `hx/exl3_pipeline/` (40/40 BF16→EXL3 encoder driver, pinned exllamav3 patch, mixed-precision recipe, plan/smoke/output audits, `docs/EXL3_PIPELINE.md`) and `hx/qat_lut2_gpu.py` (output-aware QAT/STE LUT2-G32 packer). Validated with an end-to-end 40-layer conversion and offline manifest/shard audit.
-- **Docs/tests:** upstream review notes updated (`docs/UPSTREAMING.md`, `hx/README.md`); tests **134 OK (1 skipped)**. Production profile, checkpoints and published metrics are unchanged.
+- **Docs/tests:** upstream review notes updated (`docs/UPSTREAMING.md`, `hx/README.md`); tests **134 OK (1 skipped)**.
+- **Benchmarks refreshed (2026-12-28, 35 W):** single-slot decode **64.6 / 55.3 / 104.5 tok/s** (code/prose/copy); cold prefill **975 / 1,062 / 1,061 tok/s** (4K/16K/32K); multi-slot aggregate **63.7 / 79.6 / 90.2 tok/s** (B=2/3/4); conditional speculative verify **101.9 / 108.3 / 110.9 tok/s** (B2K2/B2K3/B4K1). Production profile, checkpoints and quality metrics unchanged; raw JSONL added under `evals/speed-*20261228.jsonl`.
 
 ### v0.3.0 — 2026-12-24
 

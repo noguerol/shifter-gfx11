@@ -122,14 +122,18 @@ snapshots V2 (`SHFTKVK2`), shared-prefix disk load ~0.03 s, restored prompt ~0.5
 
 ## Speed summary — Q2-PRO + `mtp3-q2pro-ft` (35 W, 32 GB)
 
-- Single-slot HTTP 12 samples/task: **62.9 / 54.8 / 104.8 tok/s** (code/prose/copy) vs paired legacy
-  release baseline **63.0 / 55.6 / 106.1** (code −0.1 %, prose −1.4 %, copy −1.2 %, within ±3 %);
-  legacy campaign 63.8 / 56.3 / 107.8.
-- Cold prefill 4K/16K/32K: **986 / 1,067 / 1,065 tok/s** (legacy 960 / 1,060 / 1,059).
+- Single-slot HTTP 12 samples/task, refreshed **2026-12-28** on current main build:
+  **64.6 / 55.3 / 104.5 tok/s** (code/prose/copy); previous 2026-12-24 campaign 62.9 / 54.8 /
+  104.8 (paired legacy baseline 63.0 / 55.6 / 106.1; legacy campaign 63.8 / 56.3 / 107.8).
+- Cold prefill 4K/16K/32K (2026-12-28): **975 / 1,062 / 1,061 tok/s** (previous 986 / 1,067 / 1,065;
+  legacy 960 / 1,060 / 1,059).
 - Direct single decode without MTP: 38.3 tok/s both Q2-PRO and legacy (EXL3 2.0/2.5/3.0 kernels parity).
-- Multi-slot `decode_batch` B2/B3/B4: **63.8 / 78.6 / 88.7** agg tok/s; spec @100 %: **104.0 / 109.6 /
-  112.4** (B2K2/B2K3/B4K1; conditional).
-- Files: `speed-qwen4-q2pro.json`, `long-multislot-qwen4-q2pro.json`, `context-memory-qwen4-q2pro.json`.
+- Multi-slot `decode_batch` B2/B3/B4 (2026-12-28): **63.7 / 79.6 / 90.2** agg tok/s; spec @100 %:
+  **101.9 / 108.3 / 110.9** (B2K2/B2K3/B4K1; conditional).
+- Files: `speed-qwen4-q2pro.json`, `speed-single-qwen4-q2pro-20261228.jsonl`,
+  `speed-prefill-qwen4-q2pro-20261228.jsonl`, `speed-multislot-qwen4-q2pro-20261228.jsonl`,
+  `speed-multislot-spec-qwen4-q2pro-20261228.jsonl`, `long-multislot-qwen4-q2pro.json`,
+  `context-memory-qwen4-q2pro.json`.
 
 ## Datasets and reproducibility
 

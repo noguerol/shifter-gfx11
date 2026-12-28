@@ -137,10 +137,10 @@ def render(width: int = 2400, height: int = 1260,
     # left: change cells
     d.line((S(96), S(758), S(1480), S(758)), fill=INK, width=S(2))
     cells = [
-        ("PREFILL", "RDNA3.5 matrix path, batched reads,", "chunked prefill (1,065 tok/s @ 32K)"),
+        ("PREFILL", "RDNA3.5 matrix path, batched reads,", "chunked prefill (1,061 tok/s @ 32K)"),
         ("DECODE", "LUT3-G64 dense copies, top-6 z8 routers,", "MTP3 drafter + suffix lookup"),
         ("MEMORY", "Live budget guard + sparse Q4 KV/QSA,", "12.7 GiB resident; 24 GB+ profile"),
-        ("SERVING", "Shared weights, sessions + prefix cache,", "multi-slot steady state (B=4 88.7 tok/s)"),
+        ("SERVING", "Shared weights, sessions + prefix cache,", "multi-slot steady state (B=4 90.2 tok/s)"),
     ]
     for i, (label, l1, l2) in enumerate(cells):
         col = i % 2
@@ -161,7 +161,7 @@ def render(width: int = 2400, height: int = 1260,
     tracked(d, (S(96), S(1164)), "GH / noguerol/shifter-gfx11", f_mono, INK, S(0.4))
     tracked(d, (S(1480), S(1164)), "HF / off-engineering/Qwen4-35B-A3B-shifter-gfx11",
             f_mono, INK, S(0.2), "ra")
-    tracked(d, (S(96), S(1210)), "OFF / 2026-12-24 / SHIFTER-GFX11 / 2400×1260 / EN",
+    tracked(d, (S(96), S(1210)), "OFF / 2026-12-28 / SHIFTER-GFX11 / 2400×1260 / EN",
             f_mono_small, INK, S(0.4))
 
     # right panel helper
@@ -179,14 +179,14 @@ def render(width: int = 2400, height: int = 1260,
         tracked(d, (px, S(y + 126)), label, f_label, WHITE, S(1.0))
         tracked(d, (px, S(y + 164)), sub, f_metric_sub, WHITE, 0)
 
-    metric_block(178, "62.9", "tok/s", "SINGLE-SLOT DECODE · CODE",
-                 "prose 54.8 · copy 104.8 tok/s", f_metric)
+    metric_block(178, "64.6", "tok/s", "SINGLE-SLOT DECODE · CODE",
+                 "prose 55.3 · copy 104.5 tok/s", f_metric)
     d.line((px, S(388), pr, S(388)), fill=WHITE, width=S(2))
-    metric_block(426, "1,065", "tok/s", "COLD PREFILL · 32K TOKENS",
-                 "4K 986 · 16K 1,067 tok/s", f_metric)
+    metric_block(426, "1,061", "tok/s", "COLD PREFILL · 32K TOKENS",
+                 "4K 975 · 16K 1,062 tok/s", f_metric)
     d.line((px, S(636), pr, S(636)), fill=WHITE, width=S(2))
-    metric_block(674, "88.7", "tok/s", "MULTI-SLOT AGGREGATE DECODE · B=4",
-                 "B=2 63.8 · B=3 78.6 tok/s · per-slot 22.2", f_metric)
+    metric_block(674, "90.2", "tok/s", "MULTI-SLOT AGGREGATE DECODE · B=4",
+                 "B=2 63.7 · B=3 79.6 tok/s · per-slot 22.6", f_metric)
     d.line((px, S(884), pr, S(884)), fill=WHITE, width=S(2))
 
     # quality block
@@ -287,7 +287,7 @@ def render_svg(font_dir: Path = FONT_DIR, logo_path: Path | None = None) -> str:
     svg.append('<?xml version="1.0" encoding="UTF-8"?>')
     svg.append('<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1260" viewBox="0 0 2400 1260" role="img" aria-labelledby="banner-title banner-desc">')
     svg.append('  <title id="banner-title">OFF / shifter-gfx11 — Qwen4-35B-A3B on HX 370 (35 W)</title>')
-    svg.append('  <desc id="banner-desc">Editable announcement banner: OFF / shifter-gfx11, Qwen4-35B-A3B calibrated EXL3 hybrid. Metrics: 62.9 tok/s single-slot code decode; 1,067 tok/s cold prefill 16K; 88.7 tok/s multi-slot aggregate decode B=4; MMLU-300 77.3%; GSM8K-100 97.0%; 22/22 agentic; 4×192K on 32 GB; 12.7 GiB resident. OFF brand: PRINT paper-warm substrate, ink, signal-blue flood, Bayer 8x8 raster.</desc>')
+    svg.append('  <desc id="banner-desc">Editable announcement banner: OFF / shifter-gfx11, Qwen4-35B-A3B calibrated EXL3 hybrid. Metrics: 64.6 tok/s single-slot code decode; 1,061 tok/s cold prefill 32K; 90.2 tok/s multi-slot aggregate decode B=4; MMLU-300 77.3%; GSM8K-100 97.0%; 22/22 agentic; 4×192K on 32 GB; 12.7 GiB resident. OFF brand: PRINT paper-warm substrate, ink, signal-blue flood, Bayer 8x8 raster.</desc>')
     svg.append('  <defs><style>')
     svg.append(f"    @font-face {{ font-family: 'Silkscreen'; font-style: normal; font-weight: 400; src: url(data:font/ttf;base64,{b64font('Silkscreen-Regular.ttf')}) format('truetype'); }}")
     svg.append(f"    @font-face {{ font-family: 'Inter Tight'; font-style: normal; font-weight: 400; src: url(data:font/ttf;base64,{b64font('InterTight-Regular.ttf')}) format('truetype'); }}")
@@ -325,10 +325,10 @@ def render_svg(font_dir: Path = FONT_DIR, logo_path: Path | None = None) -> str:
     # change cells
     svg.append('  <!-- what changed -->')
     cells = [
-        ("PREFILL", "RDNA3.5 matrix path, batched reads,", "chunked prefill (1,065 tok/s @ 32K)"),
+        ("PREFILL", "RDNA3.5 matrix path, batched reads,", "chunked prefill (1,061 tok/s @ 32K)"),
         ("DECODE", "LUT3-G64 dense copies, top-6 z8 routers,", "MTP3 drafter + suffix lookup"),
         ("MEMORY", "Live budget guard + sparse Q4 KV/QSA,", "12.7 GiB resident; 24 GB+ profile"),
-        ("SERVING", "Shared weights, sessions + prefix cache,", "multi-slot steady state (B=4 88.7 tok/s)"),
+        ("SERVING", "Shared weights, sessions + prefix cache,", "multi-slot steady state (B=4 90.2 tok/s)"),
     ]
     for i, (label, l1, l2) in enumerate(cells):
         col = i % 2
@@ -358,7 +358,7 @@ def render_svg(font_dir: Path = FONT_DIR, logo_path: Path | None = None) -> str:
     svg.append(f'  <line x1="96" y1="1140" x2="1480" y2="1140" stroke="{INK}" stroke-width="2"/>')
     T(96, 1164, "GH / noguerol/shifter-gfx11", "mono", 25, INK, 0.4, ident="footer-gh")
     T(1480, 1164, "HF / off-engineering/Qwen4-35B-A3B-shifter-gfx11", "mono", 25, INK, 0.2, "right", ident="footer-hf")
-    T(96, 1210, "OFF / 2026-12-24 / SHIFTER-GFX11 / 2400×1260 / EN", "mono", 21, INK, 0.4, ident="footer-meta")
+    T(96, 1210, "OFF / 2026-12-28 / SHIFTER-GFX11 / 2400×1260 / EN", "mono", 21, INK, 0.4, ident="footer-meta")
 
     # right panel
     svg.append('  <!-- metrics panel -->')
@@ -378,14 +378,14 @@ def render_svg(font_dir: Path = FONT_DIR, logo_path: Path | None = None) -> str:
         T(1624, y + 164, sub, "text", 28, WHITE, 0)
         svg.append('  </g>')
 
-    panel_metric(178, "62.9", "tok/s", "SINGLE-SLOT DECODE · CODE",
-                 "prose 54.8 · copy 104.8 tok/s", 112, "single-slot-decode")
+    panel_metric(178, "64.6", "tok/s", "SINGLE-SLOT DECODE · CODE",
+                 "prose 55.3 · copy 104.5 tok/s", 112, "single-slot-decode")
     svg.append(f'  <line x1="1624" y1="388" x2="2336" y2="388" stroke="{WHITE}" stroke-width="2"/>')
-    panel_metric(426, "1,065", "tok/s", "COLD PREFILL · 32K TOKENS",
-                 "4K 986 · 16K 1,067 tok/s", 112, "cold-prefill")
+    panel_metric(426, "1,061", "tok/s", "COLD PREFILL · 32K TOKENS",
+                 "4K 975 · 16K 1,062 tok/s", 112, "cold-prefill")
     svg.append(f'  <line x1="1624" y1="636" x2="2336" y2="636" stroke="{WHITE}" stroke-width="2"/>')
-    panel_metric(674, "88.7", "tok/s", "MULTI-SLOT AGGREGATE DECODE · B=4",
-                 "B=2 63.8 · B=3 78.6 tok/s · per-slot 22.2", 112, "aggregate-decode")
+    panel_metric(674, "90.2", "tok/s", "MULTI-SLOT AGGREGATE DECODE · B=4",
+                 "B=2 63.7 · B=3 79.6 tok/s · per-slot 22.6", 112, "aggregate-decode")
     svg.append(f'  <line x1="1624" y1="884" x2="2336" y2="884" stroke="{WHITE}" stroke-width="2"/>')
 
     svg.append('  <!-- quality -->')

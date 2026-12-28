@@ -22,18 +22,18 @@ prompt, 128 greedy output tokens, no thinking, one request at a time.
 
 | Runtime | Code | Prose | Copy / edit |
 | --- | ---: | ---: | ---: |
-| **`shifter-gfx11` (Q2-PRO)** | **62.9** (56.2–70.1) | **54.8** (48.0–63.4) | **104.8** (92.9–111.1) |
+| **`shifter-gfx11` (Q2-PRO)** | **64.6** (56.2–72.7) | **55.3** (48.0–63.2) | **104.5** (93.9–109.9) |
 | `shifter-gfx11` (legacy 3.0 bpw) | 63.8 (56.8–70.2) | 56.3 (48.1–66.9) | 107.8 (98.1–114.8) |
 | `shifter-780m` stock | 52.5 (45.0–60.9) | 40.2 (36.2–46.5) | 64.4 (60.7–69.9) |
 | `llama.cpp` b13327 | 23.6 (22.8–24.2) | 23.4 (22.9–24.3) | 24.2 (24.0–24.3) |
 
-*Mean (observed min–max).* Q2-PRO + `mtp3-q2pro-ft` was measured against a paired release baseline bracketing the same thermal drift (release 63.0 / 55.6 / 106.1; deltas −0.1 / −1.4 / −1.2 %, within ±3 %). Relative to `llama.cpp`, Q2-PRO is **2.7× / 2.3× / 4.3×** faster on code / prose / copy; relative to stock `shifter-780m`, **1.20× / 1.36× / 1.63×**.
+*Mean (observed min–max).* Q2-PRO row refreshed **2026-12-28** on the current main build (12 samples/task; previous campaign 62.9 / 54.8 / 104.8; paired release baseline 63.0 / 55.6 / 106.1). Relative to `llama.cpp`, Q2-PRO is **2.7× / 2.4× / 4.3×** faster on code / prose / copy; relative to stock `shifter-780m`, **1.23× / 1.38× / 1.62×**.
 
 > Only `shifter-gfx11` was tested multi-slot. Its direct `decode_batch` steady
-> state at 35 W (Q2-PRO) is **B=2 63.8 · B=3 78.6 · B=4 88.7 aggregate tok/s**; per-slot
-> speed is **31.9 / 26.2 / 22.2 tok/s** and speedup vs the single-slot code mean
-> (62.9 tok/s) is **1.01× / 1.25× / 1.41×**. Paired release bracketing gave B2/B3/B4
-> 65.05 / 78.9 / 87.45 (Q2-PRO −1.9 / −0.4 / +1.4 %); spec @100 % is **104.0 / 109.6 / 112.4**
+> state at 35 W (Q2-PRO, refreshed 2026-12-28) is **B=2 63.7 · B=3 79.6 · B=4 90.2 aggregate tok/s**; per-slot
+> speed is **31.9 / 26.5 / 22.6 tok/s** and speedup vs the single-slot code mean
+> (64.6 tok/s) is **0.99× / 1.23× / 1.40×**. Previous campaign: B2/B3/B4
+> 63.8 / 78.6 / 88.7; spec @100 % is now **101.9 / 108.3 / 110.9**
 > (B2K2/B2K3/B4K1, conditional). Aggregate = tokens/s summed across
 > active slots; scaling is memory-bandwidth limited. HTTP end-to-end wall time
 > includes cold prefill and staggered turns and is not decode throughput; see the
@@ -46,11 +46,11 @@ with `cache_prompt=false` to disable its automatic prefix cache.
 
 | Prompt tokens | `shifter-gfx11` | `shifter-780m` | `llama.cpp` |
 | ---: | ---: | ---: | ---: |
-| 4,144 (4K) | **986** (4.2 s) | 859 (4.8 s) | 417 (9.9 s) |
-| 16,432 (16K) | **1,067** (15.4 s) | 1,009 (16.3 s) | 417 (39.4 s) |
-| 32,816 (32K) | **1,065** (30.8 s) | 971 (33.8 s) | 402 (81.6 s) |
+| 4,144 (4K) | **975** (4.2 s) | 859 (4.8 s) | 417 (9.9 s) |
+| 16,432 (16K) | **1,062** (15.5 s) | 1,009 (16.3 s) | 417 (39.4 s) |
+| 32,816 (32K) | **1,061** (30.9 s) | 971 (33.8 s) | 402 (81.6 s) |
 
-*Throughput (TTFT) for Q2-PRO + `mtp3-q2pro-ft`; legacy checkpoint measured 960 / 1,060 / 1,059. Q2-PRO is **2.4–2.6×** faster than `llama.cpp` and **1.02–1.15×** faster than stock `shifter-780m` on cold prefill.
+*Throughput (TTFT) for Q2-PRO + `mtp3-q2pro-ft`, refreshed 2026-12-28 (previous campaign 986 / 1,067 / 1,065); legacy checkpoint measured 960 / 1,060 / 1,059. Q2-PRO is **2.3–2.6×** faster than `llama.cpp` and **1.05–1.14×** faster than stock `shifter-780m` on cold prefill.
 
 ### Quality evaluation (small eval)
 
@@ -212,7 +212,7 @@ python3 docs/benchmarks/make_charts.py
 
 | Runtime | Engine / binary | Model | Configuration |
 | --- | --- | --- | --- |
-| **`shifter-gfx11`** | `build/engine` SHA-256 `a2996ece…` | `qwen4-q2pro` (Q2-PRO EXL3 2.0/2.5/3.0, expert avg 2.50) + `lut3g64-v2.bin` + `e5_routers_top6_z8.bin` + `mtp3-q2pro-ft` + Q8 Engram (legacy `qwen4-e1-smooth12` row shown where useful) | 35 W; KV Q4; `HX_HC_UP_I4=1`; `HX_SPEC_TOPK=6`; `HX_TOPK_MASS_PRESERVE=1`; `HX_QSA_TOPP=128`; `HX_LOOKUP=1`; `HX_HEAD_CASCADE=0`; `--spec-k 4`; `--capacity 262144`; service on port 8081 |
+| **`shifter-gfx11`** | `build/engine` SHA-256 `0a5a3e93…` | `qwen4-q2pro` (Q2-PRO EXL3 2.0/2.5/3.0, expert avg 2.50) + `lut3g64-v2.bin` + `e5_routers_top6_z8.bin` + `mtp3-q2pro-ft` + Q8 Engram (legacy `qwen4-e1-smooth12` row shown where useful) | 35 W; KV Q4; `HX_HC_UP_I4=1`; `HX_SPEC_TOPK=6`; `HX_TOPK_MASS_PRESERVE=1`; `HX_QSA_TOPP=128`; `HX_LOOKUP=1`; `HX_HEAD_CASCADE=0`; `--spec-k 4`; `--capacity 262144`; service on port 8081 |
 | **`shifter-780m`** | `build/upstream` SHA-256 `0af9218e…` | Stock Qwen4-35B-A3B EXL3 3 bpw (`models/qwen4`, resident 16.70–17.12 GiB) + Q8 Engram | 35 W; single-slot via this repo's `serve.py` (`--engine build/upstream`, cache dir empty) so HTTP/chat/template handling matches; `--spec-k 4 --mtp-vocab 65536 --no-thinking`; `ENGINE_GPU_PRIORITY=medium`; capacity 65536 for speed/quality, 262144 tested separately |
 | **`llama.cpp` vanilla** | `llama-b13327` `1.1.1-dev`, commit `f8b8b0d8b`, Vulkan RADV | Unsloth `Qwen4-35B-A3B-UD-IQ3_XXS` GGUF, 3.0625 bpw, 28.72 GB (two shards; `blk.40` MTP tensors ignored by llama.cpp) | 35 W; `-c 65536 -np 1 -ngl 99 -fa on -b 2048 -ub 2048 -ctk q8_0 -ctv q8_0 --lazy-mode on -ot per_layer_token_embd=CPU --no-reasoning-preserve --reasoning-budget 0`; `-c 262144` tested separately |
 

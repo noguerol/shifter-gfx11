@@ -1,0 +1,3 @@
+{"B": 2, "K": 2, "med_ms": 58.88, "min_ms": 56.63, "max_ms": 66.24, "agg_tok_s_at100": 101.9, "rounds": 12}
+{"B": 2, "K": 3, "med_ms": 73.85, "min_ms": 73.17, "max_ms": 74.36, "agg_tok_s_at100": 108.3, "rounds": 12}
+{"B": 4, "K": 1, "med_ms": 72.14, "min_ms": 70.67, "max_ms": 72.83, "agg_tok_s_at100": 110.9, "rounds": 12}
