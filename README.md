@@ -15,7 +15,9 @@ Generic runtime/serving changes go upstream as small focused PRs; the calibrated
 
 - **Q2-PRO 2.0 bpw checkpoint (`qwen4-q2pro`, primary):** unified BF16→EXL3 conversion — 12 sensitive MoE layers at `3.0 bpw`, 16 at `2.5`, 12 soft layers at `2.0` (expert avg **2.50 bpw**; dense 7, head 4, MTP 3, vision 6, embed 6) — **12.88 GiB safetensors / 12.72 GiB resident**, `moe_experts=9.66 GiB`. Paired speed parity with the previous checkpoint (within ±3 %); quality and 260K needles preserved. Re-distilled `mtp3-q2pro-ft` drafter.
 - **Legacy higher-precision checkpoint (`qwen4-e1-smooth12`):** still published on HF root as the 3.0/2.5 bpw higher-bitrate fallback (14.03 GiB resident, `mtp3-e6-balanced`).
-- **Overlays:** `LUT3-G64-v2` dense decode copies, distilled `E5-6K` top-6/z8 routers; optional at runtime.
+- **Overlays:** `LUT3-G64-v2` dense decode copies, distilled `E5-6K` top-6/z8 routers; optional at runtime. Optional LUT2-G32 prefill expansion (`ENGINE_DENSE_SQ=2` + `HX_LUT2_PACK`) drops the duplicated INT8 dense copy and uses the 2-bit path for research/evaluation; default remains LUT3.
+- **Reproducible BF16 → EXL3 pipeline:** `hx/exl3_pipeline/build_unified.py` + pinned `exllamav3_qwen4.patch` + mixed-precision recipe (`docs/EXL3_PIPELINE.md`) rebuild the 40-layer checkpoint from the BF16 master with plan, smoke and full-output manifest audits; `hx/qat_lut2_gpu.py` provides the output-aware QAT/STE LUT2 packer.
+- **Optional QSA selector:** `QWEN4_QSA_WINDOW=1` enables the windowed radix top-K selector for >2048 pools (ported from upstream #74, adapted to `HX_QSA_TOPP` 32..512; selection matches the CPU reference; off by default).
 - **Long context / low RAM:** sparse paged `Q4` KV/QSA (`ENGINE_KV_Q4=1`), block-shared 4096-token cache (**7,040 B/token**, 256K ≈ **1.72 GiB**), `262144` configured positions; live Vulkan heap/host admission with clean HTTP 503 when over budget.
 - **Verified profiles with Q2-PRO:** **32 GB: 4×192K (768K tokens total)** plus `1×256K`, `2×128K`, `4×64K/70K`, `4×128K`; **24 GB cap-sim (17.5 GiB): 4×128K (512K total)** plus `1×256K`, `2×128K`, `1×128K`, `2×64K`; **16 GB experimental cap-sim (12 GiB): 1×8K** with `chunk=512`, `capacity=8192`, one slot.
 - **Prefix reuse:** shared system/tool prefixes via refcounted KV/QSA blocks; disk snapshots V2 (`SHFTKVK2`) load in ~0.03 s and resume a prompt in ~0.56 s.
@@ -128,6 +130,12 @@ docker run --rm --init -p 8000:8000 --device /dev/dri \
 
 ## Changelog
 
+### Unreleased — 2026-12-28
+
+- **Qwen4 runtime (opt-in):** added the windowed QSA top-K selector (`QWEN4_QSA_WINDOW=1`, ported from upstream #74 and adapted to runtime `HX_QSA_TOPP` 32..512; bit-identical selection vs CPU reference for topK 512/128/64). Added LUT2-G32 prefill expansion (`ENGINE_DENSE_SQ=2` + `HX_LUT2_PACK`) and INT8 duplicate dropping for `dqBits=2`; default remains LUT3-G64.
+- **Reproducible model tooling:** added `hx/exl3_pipeline/` (40/40 BF16→EXL3 encoder driver, pinned exllamav3 patch, mixed-precision recipe, plan/smoke/output audits, `docs/EXL3_PIPELINE.md`) and `hx/qat_lut2_gpu.py` (output-aware QAT/STE LUT2-G32 packer). Validated with an end-to-end 40-layer conversion and offline manifest/shard audit.
+- **Docs/tests:** upstream review notes updated (`docs/UPSTREAMING.md`, `hx/README.md`); tests **134 OK (1 skipped)**. Production profile, checkpoints and published metrics are unchanged.
+
 ### v0.3.0 — 2026-12-24
 
 - **New Q2-PRO 2.0 bpw checkpoint:** unified BF16→EXL3 conversion (`12×3.0 + 16×2.5 + 12×2.0` expert layers, avg 2.50 bpw) + re-distilled `mtp3-q2pro-ft`; **12.72 GiB resident / 12.88 GiB checkpoint**, −1.31 GiB vs the previous checkpoint. Speed parity within ±3 %, quality/needles maintained. The old 3.0/2.5 bpw checkpoint remains on HF root as the higher-precision fallback.
@@ -141,4 +149,5 @@ docker run --rm --init -p 8000:8000 --device /dev/dri \
 - Hardware/limitations/memory policy: [`docs/SUPPORT.md`](docs/SUPPORT.md).
 - Model files/license/SHA-256: [`docs/HF_RELEASE.md`](docs/HF_RELEASE.md).
 - Technical notes: [`hx/README.md`](hx/README.md).
+- BF16 → EXL3 conversion pipeline: [`docs/EXL3_PIPELINE.md`](docs/EXL3_PIPELINE.md).
 - License: Apache-2.0; attributions in `NOTICE`. Base model: [`Qwen/Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B); upstream engine: [`busterwood/shifter-780m`](https://github.com/busterwood/shifter-780m).
