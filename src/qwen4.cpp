@@ -118,6 +118,21 @@ constexpr uint64_t WuBytes = 12288ull * 2048;
 
 std::string T4(uint32_t i) { return "text.layers." + std::to_string(i) + "."; }
 
+bool q4_window_enabled() {
+  static const bool enabled = []() {
+    const char *e = std::getenv("QWEN4_QSA_WINDOW");
+    return e && std::strcmp(e, "1") == 0;
+  }();
+  return enabled;
+}
+
+const char *q4_topk_key(uint32_t pools, uint32_t stride) {
+  // Retain the four-register path up to 2048 pools. The windowed kernel
+  // holds 64 scores per lane in two masks and reads padded vectors of four.
+  return q4_window_enabled() && pools > 2048u && pools <= 65536u && (stride & 3u) == 0u
+             ? "q4_qsa_window" : "q4_qsa_topk";
+}
+
 bool exl3_moe_res() {
   static const bool v = []() {
     const char *e = std::getenv("EXL3_MOE_RES");
@@ -356,6 +371,8 @@ void Model::qwen4_init(const std::filesystem::path &spv) {
   if (hasCoop)
     pipe_["q4_qsa_score_wmma"] = mk("qwen4_qsa_score_wmma", sizeof(QsaScoreWmmaPush));
   pipe_["q4_qsa_topk"] = mk("qwen4_qsa_topk", sizeof(QsaTopkPush));
+  if (q4_window_enabled())
+    pipe_["q4_qsa_window"] = mk("qwen4_qsa_window", sizeof(QsaTopkPush));
   pipe_["q4_qsa_union"] = mk("qwen4_qsa_union", sizeof(QsaUnionPush));
   if (hasCoop)
     pipe_["q4_qsa_fa_h"] = mk("qwen4_qsa_fa", sizeof(QsaFaPush), {1u, kq});
@@ -1687,7 +1704,7 @@ void Model::qwen4_record_qsa_layer(const std::string &p, uint32_t attnIdx, uint6
       gpu_.barrier();
       const uint32_t qsaTop = qsa_top_pools();
       QsaTopkPush tk{R("qsa_scores"), R("qsa_sel"), pos0, scoreStride, qsaTop};
-      gpu_.dispatch(pipe_["q4_qsa_topk"], tk, T);
+      gpu_.dispatch(pipe_.at(q4_topk_key(maxRealPools, scoreStride)), tk, T);
       gpu_.barrier();
       if (!verifyMode || !gpu_.info().cooperativeMatrix) {
         const uint32_t chunks = qsaTop / 32u;
@@ -1790,7 +1807,7 @@ void Model::qwen4_record_qsa_layer(const std::string &p, uint32_t attnIdx, uint6
       gpu_.barrier();
       const uint32_t qsaTop = qsa_top_pools();
       QsaTopkPush tk{R("qsa_scores"), R("qsa_sel"), bPos0, scoreStride, qsaTop};
-      gpu_.dispatch(pipe_["q4_qsa_topk"], tk, bt);
+      gpu_.dispatch(pipe_.at(q4_topk_key(maxRealPools, scoreStride)), tk, bt);
       gpu_.barrier();
       const uint32_t numTiles = (bt + 15u) / 16u;
       QsaUnionPush un{R("qsa_sel"), R("qsa_union"), R("qsa_union_cnt"), bPos0, bt, qsaTop, QsaMaxUnion};
@@ -2692,7 +2709,7 @@ void Model::qwen4_layer_decode_batch(uint32_t i, const std::vector<BatchSlotRef>
         if (refs[b].pos + 1u > QsaDenseLimit) {
           QsaTopkPush tk{R("qsa_scores") + uint64_t(b) * scoreStride * 4u,
                          R("qsa_sel") + uint64_t(b) * QsaTopPools * 4u, refs[b].pos, scoreStride, qsaTop};
-          gpu_.dispatch(pipe_["q4_qsa_topk"], tk, 1u);
+          gpu_.dispatch(pipe_.at(q4_topk_key((refs[b].pos + 1u) >> 2u, scoreStride)), tk, 1u);
         }
       }
       gpu_.barrier();
