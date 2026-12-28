@@ -41,6 +41,9 @@ class Exl3PipelineTests(unittest.TestCase):
             ts[f"model.language_model.layers.{L}.mlp.shared_expert.gate_proj"] = {
                 "quant_format": "exl3", "bits_per_weight": 7, "stored_tensors": {}}
         ts["lm_head"] = {"quant_format": "exl3", "bits_per_weight": 4, "stored_tensors": {}}
+        ts["model.language_model.embed_tokens"] = {
+            "stored_tensors": {"model.language_model.embed_tokens.trellis": {},
+                               "model.language_model.embed_tokens.signs": {}}}
         (out / "quantization_config.json").write_text(json.dumps(
             {"quant_method": "exl3", "version": "1.7.5", "bits": 3, "head_bits": 4,
              "vision_bits": 6, "mtp_bits": 3, "tensor_storage": ts}))

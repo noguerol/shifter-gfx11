@@ -295,12 +295,28 @@ def validate_output(out_dir: Path, bf16_dir: Path, recipe_path: Path, head_bits,
                 raise ValueError("lm_head present but not quantized to exl3")
             if abs(float(ex[0].get("bits_per_weight", -1)) - float(head_bits)) > 1e-6:
                 raise ValueError(f"lm_head bits {ex[0].get('bits_per_weight')} != head_bits {head_bits}")
+    # embedding table (EXL3 trellis after the recompile step)
+    embed_info = None
+    embed_e = ts.get("model.language_model.embed_tokens")
+    if isinstance(embed_e, dict):
+        st = embed_e.get("stored_tensors", {})
+        has_trellis = any(str(k).endswith(".trellis") for k in st)
+        embed_info = {"has_trellis": has_trellis, "stored_tensors": list(st)}
+        if not partial and embed_bits is not None and embed_bits != 16 and not has_trellis:
+            raise ValueError(f"embedding table is not quantized (expected embed_bits={embed_bits})")
+    elif not partial and embed_bits not in (None, 16):
+        raise ValueError("output is missing model.language_model.embed_tokens")
     # optional vision/mtp entries if the converter emitted them
     extra = {}
-    for tag, pat in [("mtp", r"^mtp\."), ("vision", r"model\.(visual|vision)")]:
+    for tag, pat, want in [("mtp", r"^mtp\.", mtp_bits), ("vision", r"model\.(visual|vision)", vision_bits)]:
         hit = [(k, v) for k, v in ts.items() if re.match(pat, k) and isinstance(v, dict) and v.get("quant_format") == "exl3"]
         if hit:
-            extra[tag] = {"entries": len(hit), "bits": sorted({v.get("bits_per_weight") for _, v in hit})}
+            bits_set = sorted({v.get("bits_per_weight") for _, v in hit})
+            if want is not None and want != 16 and not partial:
+                for k, v in hit:
+                    if abs(float(v.get("bits_per_weight", -1)) - float(want)) > 1e-6:
+                        raise ValueError(f"{tag} {k}: bits {v.get('bits_per_weight')} != {want}")
+            extra[tag] = {"entries": len(hit), "bits": bits_set}
     # shards + index
     shards = sorted([p.name for p in out_dir.glob("*.safetensors")])
     if not shards:
@@ -316,8 +332,9 @@ def validate_output(out_dir: Path, bf16_dir: Path, recipe_path: Path, head_bits,
         "expected_layers": nl,
         "expert_entries_total": expert_total,
         "dense_entries_total": dense_total,
-        "head": head_info, "extra": extra,
+        "head": head_info, "extra": extra, "embed": embed_info,
         "shards": shards,
+        "shard_bytes": sum((out_dir / s).stat().st_size for s in shards),
         "tensor_storage_entries": len(ts),
         "ok": True,
     }
