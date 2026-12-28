@@ -77,9 +77,17 @@ profile (`HX_QSA_TOPP=128`, prefill top-8, `chunk=2048`). Why the other sweeps a
 default: `chunk=4096/8192` add +1.27/+3.8 GiB and do not fit the verified 4×192K
 (20.67 GiB device-local heap) or 24 GB cap profiles; top-5 is a quality risk; the
 direct sweep excludes HTTP/tokenization and MTP prompt-tail KV work. Separately,
-`QWEN4_QSA_WINDOW=1` speeds only the selector microbenchmark (64K-pool row:
-53–61 µs → 11–14 µs; 262K: 191–355 µs → 31–147 µs), is bit-exact and off by default;
-it is not the source of the ~1,300 tok/s sweep.
+Isolation (same build/35 W, HTTP): `HX_PREFILL_TOPK=6` alone gives
+1,065/1,137/1,140 tok/s (+7.1–9.2 %) and reproduces MMLU **215/300** (the MMLU
+regression culprit); `HX_QSA_TOPP=64` alone gives 1,000/1,082/1,082 tok/s
+(+2.0–2.6 %), keeps MMLU **232/300** but drops GSM8K to **92/100** (1 trunc,
+1 no_fmt). Both rejected individually. Separately, `QWEN4_QSA_WINDOW=1` is a
+bit-exact selector and off by default: selector microbenchmark 64K-pool row
+53–61 µs → 11–14 µs, 262K 191–355 µs → 31–147 µs; end-to-end HTTP A/B with
+identical outputs gives **32K 1,072 vs 1,069 tok/s** and **130K 1,015 vs 998 tok/s
+(+1.7 %)** (30.6 s vs 30.7 s; 128.1 s vs 130.3 s), no memory/quality change.
+This is the adopted safe opt-in in the Sombra profile; it is not the source
+of the ~1,300 tok/s sweep.
 
 ### Quality evaluation (small eval)
 
