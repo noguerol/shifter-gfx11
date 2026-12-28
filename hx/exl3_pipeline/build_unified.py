@@ -363,7 +363,7 @@ def main():
     ap.add_argument("--bf16-dir", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path)
     ap.add_argument("--work-dir", type=Path)
-    ap.add_argument("--exllama-dir", type=Path, default=Path("/home/j/llm/exllamav3"))
+    ap.add_argument("--exllama-dir", type=Path, default=Path(os.environ.get("EXLLAMAV3_DIR", "exllamav3")))
     ap.add_argument("--recipe", type=Path, default=DEFAULT_RECIPE)
     ap.add_argument("--patch", type=Path, default=DEFAULT_PATCH)
     ap.add_argument("--devices", default="0")
