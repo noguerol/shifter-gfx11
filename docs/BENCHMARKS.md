@@ -66,7 +66,20 @@ Direct engine `--prefill`, 16K random-token prompt, MTP K=4 loaded, 35 W; the de
 | `--chunk 8192 HX_PREFILL_TOPK=6 HX_QSA_TOPP=64` | earlier direct sweep, no MTP | 1,321 tok/s | 16.06 GiB |
 | `--chunk 4096 HX_PREFILL_TOPK=5 HX_QSA_TOPP=64` | earlier direct sweep, no MTP | 1,350 tok/s (quality risk) | 13.53 GiB |
 
-Why this is not the default table: the top-6 prefill router historically regressed GSM8K on the legacy checkpoint (93 % vs 97 %) and QSA-64 changes pool selection; neither passes the full MMLU/GSM/agentic/needle gate on Q2-PRO yet. `chunk=4096/8192` add +1.27/+3.8 GiB and do not fit the verified 4×192K (20.67 GiB device-local heap) or 24 GB cap profiles. The direct sweep also excludes HTTP/tokenization and MTP prompt-tail KV work. Separately, `QWEN4_QSA_WINDOW=1` speeds only the selector microbenchmark (64K-pool row: 53–61 µs → 11–14 µs; 262K: 191–355 µs → 31–147 µs) and is off by default; it is not the source of the ~1,300 tok/s sweep.
+**Gate result (2026-12-28):** `HX_PREFILL_TOPK=6 + HX_QSA_TOPP=64` at `chunk=2048`
+(HTTP, 35 W) improved prefill to **1,075 / 1,171 / 1,173 tok/s** at 4K/16K/32K
+(+10.3/+10.3/+10.6 % vs baseline 975/1,062/1,061), and passed agentic 22/22,
+needles 32K/64K/130K (7/7 + multi-hop each) and hygiene, **but regressed quality**:
+MMLU-300 215/300 = 71.67 % (CI 66.32–76.47) vs 232/300 = 77.33 % (CI 72.27–81.71),
+GSM8K-100 95/100 = 95.0 % vs 97/100 = 97.0 %, combined 310/400 = 77.5 % vs
+329/400 = 82.25 %. It was therefore **rejected and rolled back** to the production
+profile (`HX_QSA_TOPP=128`, prefill top-8, `chunk=2048`). Why the other sweeps are not
+default: `chunk=4096/8192` add +1.27/+3.8 GiB and do not fit the verified 4×192K
+(20.67 GiB device-local heap) or 24 GB cap profiles; top-5 is a quality risk; the
+direct sweep excludes HTTP/tokenization and MTP prompt-tail KV work. Separately,
+`QWEN4_QSA_WINDOW=1` speeds only the selector microbenchmark (64K-pool row:
+53–61 µs → 11–14 µs; 262K: 191–355 µs → 31–147 µs), is bit-exact and off by default;
+it is not the source of the ~1,300 tok/s sweep.
 
 ### Quality evaluation (small eval)
 
