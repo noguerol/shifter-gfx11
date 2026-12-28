@@ -52,6 +52,22 @@ with `cache_prompt=false` to disable its automatic prefix cache.
 
 *Throughput (TTFT) for Q2-PRO + `mtp3-q2pro-ft`, refreshed 2026-12-28 (previous campaign 986 / 1,067 / 1,065); legacy checkpoint measured 960 / 1,060 / 1,059. Q2-PRO is **2.3–2.6×** faster than `llama.cpp` and **1.05–1.14×** faster than stock `shifter-780m` on cold prefill.
 
+### Prefill tuning sweep (experimental, opt-in — not the published default)
+
+Direct engine `--prefill`, 16K random-token prompt, MTP K=4 loaded, 35 W; the default HTTP row is the serving benchmark above:
+
+| Config | Path | 16K prefill | Resident |
+| --- | --- | ---: | ---: |
+| Default `chunk=2048`, `HX_QSA_TOPP=128`, prefill top-8 | HTTP serving | **1,062 tok/s** | 12.71 GiB |
+| Default `chunk=2048`, `HX_QSA_TOPP=128`, prefill top-8 | direct engine, MTP K=4 | 1,092 tok/s | 12.71 GiB |
+| `--chunk 4096 HX_PREFILL_TOPK=6 HX_QSA_TOPP=64` | direct engine, MTP K=4 | **1,267 tok/s** (+16 %) | 13.98 GiB |
+| `--chunk 8192 HX_PREFILL_TOPK=6 HX_QSA_TOPP=64` | direct engine, MTP K=4 | 1,244 tok/s | 16.51 GiB |
+| `--chunk 4096 HX_PREFILL_TOPK=6 HX_QSA_TOPP=64` | earlier direct sweep, no MTP | 1,257–1,303 tok/s | 13.53 GiB |
+| `--chunk 8192 HX_PREFILL_TOPK=6 HX_QSA_TOPP=64` | earlier direct sweep, no MTP | 1,321 tok/s | 16.06 GiB |
+| `--chunk 4096 HX_PREFILL_TOPK=5 HX_QSA_TOPP=64` | earlier direct sweep, no MTP | 1,350 tok/s (quality risk) | 13.53 GiB |
+
+Why this is not the default table: the top-6 prefill router historically regressed GSM8K on the legacy checkpoint (93 % vs 97 %) and QSA-64 changes pool selection; neither passes the full MMLU/GSM/agentic/needle gate on Q2-PRO yet. `chunk=4096/8192` add +1.27/+3.8 GiB and do not fit the verified 4×192K (20.67 GiB device-local heap) or 24 GB cap profiles. The direct sweep also excludes HTTP/tokenization and MTP prompt-tail KV work. Separately, `QWEN4_QSA_WINDOW=1` speeds only the selector microbenchmark (64K-pool row: 53–61 µs → 11–14 µs; 262K: 191–355 µs → 31–147 µs) and is off by default; it is not the source of the ~1,300 tok/s sweep.
+
 ### Quality evaluation (small eval)
 
 `hx/eval.py` was run for all three runtimes with the same protocol: MMLU-300 (32-token
