@@ -1,0 +1,78 @@
+diff --git a/exllamav3/conversion/convert_model.py b/exllamav3/conversion/convert_model.py
+index 03570c5..bd76245 100644
+--- a/exllamav3/conversion/convert_model.py
++++ b/exllamav3/conversion/convert_model.py
+@@ -615,6 +615,10 @@ def get_out_hessian_diags(args, linears):
+ 
+ def make_quant_args(args, idx, K, devices, device_ratios = None, out_sensitivity = None, out_hessian_diag = None,
+                     key = None):
++    # Recipe integers may arrive as floats (e.g. 2.0); normalize integral rates to int so the
++    # pybind quantizer kernels receive int K like the 3/4 bpw paths.
++    if isinstance(K, float) and K.is_integer():
++        K = int(K)
+     quant_args = {
+         "seed": idx,
+         "K": K,
+diff --git a/exllamav3/conversion/ngram.py b/exllamav3/conversion/ngram.py
+index df49c2d..e6b9144 100644
+--- a/exllamav3/conversion/ngram.py
++++ b/exllamav3/conversion/ngram.py
+@@ -739,6 +739,9 @@ def prepare_ngram_table_for_conversion(args: dict, config, model) -> str | None:
+     ngram_modules = [m for mod in model.modules for m in mod if isinstance(m, NGramEmbedding)]
+     if not ngram_modules:
+         return None
++    if os.environ.get("EXL3_SKIP_NGRAM") == "1":
++        print(" -- EXL3_SKIP_NGRAM=1: skipping n-gram table quantization (external Engram is supplied at runtime)")
++        return None
+ 
+     out_path = os.path.join(args["out_dir"], "ngram_embedding.safetensors")
+     os.makedirs(args["out_dir"], exist_ok = True)
+diff --git a/exllamav3/modules/ngram_embedding.py b/exllamav3/modules/ngram_embedding.py
+index 0cacd6e..4fccf5f 100644
+--- a/exllamav3/modules/ngram_embedding.py
++++ b/exllamav3/modules/ngram_embedding.py
+@@ -156,6 +156,13 @@ class NGramEmbedding(Module):
+     @override
+     def load(self, device: torch.device, **kwargs):
+         self.device = device
++        if os.environ.get("EXL3_SKIP_NGRAM") == "1":
++            if self.hash_params[0] is not None:
++                self.head_vocab_sizes = torch.tensor(self.hash_params[0], dtype = torch.long)
++                self.layer_multipliers = torch.tensor(self.hash_params[1], dtype = torch.long)
++                self.head_offsets = self.head_vocab_sizes.cumsum(0) - self.head_vocab_sizes
++            self.table = None
++            return
+         stc = self.config.stc
+         parent = self.key.rsplit(".", 1)[0]
+ 
+@@ -458,6 +465,10 @@ class NGramEmbedding(Module):
+         the last seq_len = x.shape[1] - context_len positions, on the module's device.
+         """
+         out_len = x.shape[1] - self.context_len
++        if self.table is None:
++            bsz = x.shape[0]
++            target_dtype = out_dtype or self.out_dtype or torch.half
++            return torch.zeros((bsz, out_len, self.ple_embed_dim), dtype = target_dtype, device = self.device)
+         ids = x if (x.device.type == "cpu" and x.dtype == torch.int64 and x.is_contiguous()) \
+             else x.to("cpu", torch.int64).contiguous()
+         bsz = ids.shape[0]
+diff --git a/exllamav3/modules/quant/exl3_lib/quantize.py b/exllamav3/modules/quant/exl3_lib/quantize.py
+index 2c2182d..bf8d723 100644
+--- a/exllamav3/modules/quant/exl3_lib/quantize.py
++++ b/exllamav3/modules/quant/exl3_lib/quantize.py
+@@ -1951,12 +1951,9 @@ def refit_scales_batch(
+             A_diag = A.diagonal(dim1 = -2, dim2 = -1)
+             A_diag.add_(1e-6 * A_diag.mean(dim = -1, keepdim = True))
+             b_ = (Q_b * HW_b).sum(dim = 2)                                 # (C, k)
+-            L_a, info_a = torch.linalg.cholesky_ex(A)
+-            if not bool((info_a != 0).any().item()):
+-                r = torch.cholesky_solve(b_.unsqueeze(-1), L_a).squeeze(-1)
+-            else:
+-                r = torch.linalg.solve(A, b_.unsqueeze(-1)).squeeze(-1)
+-            del L_a
++            # ROCm: batched torch.cholesky_solve crashes for k=2048 with batch>=2
++            # (hipErrorLaunchFailure); torch.linalg.solve is stable on the same shapes.
++            r = torch.linalg.solve(A, b_.unsqueeze(-1)).squeeze(-1)
+             r = torch.where(torch.isfinite(r) & (r > 0), r, torch.ones_like(r))
+             Q_b *= r.unsqueeze(2)
+             su_b *= r.unsqueeze(2)
