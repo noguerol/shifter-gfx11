@@ -264,6 +264,7 @@ void Model::qwen4_init(const std::filesystem::path &spv) {
   pipe_["sq_expand_4"] = mk("sq_expand", 24, {4u});
   pipe_["sq_expand_5"] = mk("sq_expand", 24, {5u});
   pipe_["lut3_expand_i8"] = mk("lut3_expand_i8", 40);
+  pipe_["lut2_expand_i8"] = mk("lut2_expand_i8", 40);
   pipe_["sq6_32"] = mk("gemv_sq", sizeof(GemvSqPush), {6u, 32u, 0u});
   pipe_["sqb6_32"] = mk("gemv_sq_b", sizeof(GemvSqBPush), {6u, 32u, 5u});
 
@@ -719,7 +720,8 @@ void Model::qwen4_upload_weights() {
                              (m.config().vocab % 128u) == 0u && (m.config().hidden % 16u) == 0u;
     // M2 (Tier 0): when HX_DROP_DENSE_I8=1, skip duplicated INT8 w.core/outputScale on
     // LUT3 gdn/attention dense layers (-~1.1 GiB RAM); prefill expands LUT3 on the fly.
-    const bool skipDenseDup = dropDenseI8_ && !w->dq.empty() && w->dqBits == 3u &&
+    const bool skipDenseDup = dropDenseI8_ && !w->dq.empty() &&
+                              (w->dqBits == 3u || w->dqBits == 2u) &&
                               (w->name.find(".gdn.") != std::string::npos ||
                                w->name.find(".attention.") != std::string::npos);
     if (skipHeadDup) {
@@ -1423,14 +1425,14 @@ void Model::qwen4_linear(const std::string &name, uint64_t in, uint32_t T, uint6
     wCore = BA + boff_["dqexp"];
     wScale = addr(w.dqScale);
     qSigns = addr(w.dqSigns);
-  } else if (dq && w.dqBits == 3u && dropDenseI8_ &&
+  } else if (dq && (w.dqBits == 3u || w.dqBits == 2u) && dropDenseI8_ &&
              (w.name.find(".gdn.") != std::string::npos ||
               w.name.find(".attention.") != std::string::npos)) {
-    if (uint64_t(N) * K > DqExpandBytes) throw sq::Error("qwen4_linear: LUT3 expand scratch too small for " + name);
+    if (uint64_t(N) * K > DqExpandBytes) throw sq::Error("qwen4_linear: LUT expand scratch too small for " + name);
     gpu_.barrier();
     struct { uint64_t src, srcScale, dst, dstScale; uint32_t K, rows; } ex{
         addr(w.dq), addr(w.dqScale), BA + boff_["dqexp"], BA + boff_["dqexpscale"], K, N};
-    gpu_.dispatch(pipe_.at("lut3_expand_i8"), ex, N);
+    gpu_.dispatch(pipe_.at(w.dqBits == 3u ? "lut3_expand_i8" : "lut2_expand_i8"), ex, N);
     wCore = BA + boff_["dqexp"];
     wScale = BA + boff_["dqexpscale"];
     qSigns = addr(w.dqSigns);
