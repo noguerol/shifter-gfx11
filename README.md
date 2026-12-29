@@ -8,7 +8,7 @@ Pure-Vulkan fork of [`busterwood/shifter-780m`](https://github.com/busterwood/sh
 
 **Model / quant on Hugging Face:** [`off-engineering/Qwen4-35B-A3B-shifter-gfx11`](https://huggingface.co/off-engineering/Qwen4-35B-A3B-shifter-gfx11) → [`q2pro-2bpw/`](https://huggingface.co/off-engineering/Qwen4-35B-A3B-shifter-gfx11/tree/main/q2pro-2bpw) (Q2-PRO 2.0 bpw weights, `mtp3-q2pro-ft`, overlays, mmproj, config/tokenizer).
 
-**Verified:** Ryzen AI 9 HX 370 / Radeon 890M (`gfx1150`), 32 GB, 35 W; Strix Halo / Radeon 8060S (`gfx1151`) tested with 26 GiB budget.  
+**Verified:** Ryzen AI 9 HX 370 / Radeon 890M (`gfx1150`), 32 GB, 35 W; Ryzen AI Max+ 395 / Radeon 8060S (`gfx1151`), 26 GiB memory budget (32 GB-equivalent), AC performance 80 W.  
 **Pending:** Radeon 780M (`gfx1103`), real 24 GB / 16 GB hardware.
 
 ## What this fork adds
@@ -27,7 +27,7 @@ Pure-Vulkan fork of [`busterwood/shifter-780m`](https://github.com/busterwood/sh
 - **32 GB verified:** **4×192K** (768K tokens, max 4 active slots), `1×256K`, `2×128K`, `4×64K/70K`, `4×128K`.
 - **Native checkpoint + overlays require this runtime**; standard `llama.cpp` cannot load it and ExLlamaV3 will not use the fork's LUT3/router/KV-Q4 paths.
 - **Quality evidence is small:** MMLU-300 + GSM8K-100 + 22-case agentic smoke + long-context/format/session suites; parity within noise, not a broad benchmark claim.
-- **Only `gfx1150` verified**; other GPUs/APUs pending. NVMe expert offload is not wired into the runtime.
+- **Only `gfx1150` (35 W) and `gfx1151` (26 GiB budget, performance 80 W) verified**; other GPUs/APUs pending. NVMe expert offload is not wired into the runtime.
 
 ## Measured (HX 370 / 890M, 35 W, 32 GB; Q2-PRO + `mtp3-q2pro-ft`)
 
@@ -45,6 +45,21 @@ Pure-Vulkan fork of [`busterwood/shifter-780m`](https://github.com/busterwood/sh
 | Shared prefix / resume | full KV/QSA block refcount; disk pin load **0.03 s**, restored prompt **0.56 s** |
 
 Speed rows refreshed **2026-12-28** on build `0a5a3e93…`. Rejected prefill tuning (`HX_PREFILL_TOPK=6 + HX_QSA_TOPP=64`, `chunk=4096`) is documented in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md); `QWEN4_QSA_WINDOW=1` is the adopted safe opt-in (+1.7 % at 130K, identical outputs). Quality sample is small; 95 % CIs overlap stock `shifter-780m` and `llama.cpp`.
+
+### Strix Halo (`gfx1151`, Ryzen AI Max+ 395 / Radeon 8060S), 26 GiB budget, AC performance 80 W
+
+Verified on 128 GB host with cgroup `MemoryMax=26G` + `MemorySwapMax=0` and `HX_MEM_BUDGET_MIB=26624` (32 GB-equivalent budget); `platform_profile=performance`, ASUS PPT limits **80/80/80 W** (observed PPT sensor: mean 78.7 W / max 80.1 W prefill, 78.5 / 79.6 W decode; max temp 80 °C); `CTX=196608`, same Q2-PRO + MTP-3 K=4 + QSA window configuration as HX 370.
+
+| Metric | Strix Halo result |
+| --- | ---: |
+| Single-slot decode — code / prose / copy | **117.6 / 99.5 / 187.7 tok/s** (12 samples/task) |
+| Cold prefill HTTP — 4K / 16K / 32K | **2,241 / 2,412 / 2,413 tok/s** (TTFT 1.8 / 6.8 / 13.6 s) |
+| Long prefill — 130K / 192K | **2,301 / 2,209 tok/s** (TTFT 56.5 / 86.9 s) |
+| Multi-slot aggregate decode — B=2 / 3 / 4 | **96.7 / 129.1 / 149.4 tok/s** |
+| Multi-slot speculative verify @100 % | **188.5 / 216.0 / 206.8 tok/s** (B2K2 / B2K3 / B4K1) |
+| 4×192K concurrent (768K tokens) | **4/4**, wall **451.3 s**, peak allocated **18.38 GiB** |
+| Memory under 26 GiB budget | resident **12.71 GiB**; 1×192K peak **14.31 GiB**; 1×256K **14.56 GiB**; 4×192K peak **18.38 GiB**; KV/QSA 7,040 B/token |
+| Quality / compatibility parity | MMLU **232/300**, GSM **97/100**, agentic **22/22**; needles 32–130K 28/28+multi-hop, 260K **7/7+multi-hop**; formats **45/45**; sessions **5/5**; vision OK |
 
 ## Quick start
 
@@ -102,8 +117,9 @@ docker run --rm --init -p 8000:8000 --device /dev/dri \
 
 ## Changelog
 
-### Unreleased — 2026-12-28
+### Unreleased — 2026-12-29
 
+- **Strix Halo (`gfx1151`) validated:** Q2-PRO under 26 GiB budget (32 GB-equivalent), AC performance 80 W; single decode **117.6 / 99.5 / 187.7 tok/s** (code/prose/copy), prefill **2,241 / 2,412 / 2,413 tok/s** (4K/16K/32K), long prefill **2,301 / 2,209 tok/s** (130K/192K), multi-slot **96.7 / 129.1 / 149.4 tok/s**, speculative **188.5 / 216.0 / 206.8 tok/s**; 4×192K 4/4 in 451.3 s at peak **18.38 GiB**; memory 1×192K 14.31 GiB / 1×256K 14.56 GiB. Quality/needles/formats/sessions identical to HX 370 35 W. Raw data in `evals/*-strixhalo-20261229.*`.
 - **HF cleanup:** legacy 3.0/2.5 bpw checkpoint removed; `q2pro-2bpw/` is the only published checkpoint. READMEs simplified and metrics/parameters re-verified against `config.json`/`quantization_config.json`/the reference profile.
 - **Runtime (opt-in):** `QWEN4_QSA_WINDOW=1` bit-exact selector (130K +1.7 %); LUT2-G32 prefill expansion (`ENGINE_DENSE_SQ=2` + `HX_LUT2_PACK`); BF16→EXL3 pipeline and QAT tooling.
 - **Benchmarks (2026-12-28, 35 W):** single-slot **64.6 / 55.3 / 104.5 tok/s**; prefill **975 / 1,062 / 1,061 tok/s**; multi-slot **63.7 / 79.6 / 90.2 tok/s**; speculative **101.9 / 108.3 / 110.9 tok/s**. Raw JSONL under `evals/speed-*20261228.jsonl`; tests **134 OK (1 skipped)**.

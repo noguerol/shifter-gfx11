@@ -220,6 +220,35 @@ Long-prompt multi-batch is enabled by default (`HX_MULTI_BATCH_LONG=1`) with liv
 
 Memory stayed stable after these cases (no worker restart; 35 W; max 80 °C). Long prompts keep reusable parked sessions/pins/prefixes when memory fits; concurrent 256K slots are out of scope.
 
+## Strix Halo (`gfx1151`) — 26 GiB budget (32 GB-equivalent), performance 80 W
+
+Additional validation on **AMD Ryzen AI Max+ 395 / Radeon 8060S (`gfx1151`, RADV STRIX_HALO)**,
+128 GB host constrained to a **32 GB-equivalent budget**: systemd cgroup `MemoryMax=26G`,
+`MemorySwapMax=0`, runtime `HX_MEM_BUDGET_MIB=26624`; `platform_profile=performance` with ASUS
+PPT limits **80/80/80 W**; same Q2-PRO 2.0 bpw + `mtp3-q2pro-ft` checkpoint, overlays, Engram,
+`CTX=196608`, `chunk=2048`, `HX_PREFILL_CHUNK=512`, `HX_QSA_TOPP=128`, `QWEN4_QSA_WINDOW=1`,
+`HX_SPEC_TOPK=6`, `HX_HEAD_CASCADE=0`.
+
+| Test | Result |
+| --- | ---: |
+| Single-slot decode (12 samples/task) — code / prose / copy | **117.6 / 99.5 / 187.7 tok/s** (medians 117.9 / 100.5 / 185.6; ranges 105.0–128.8 / 89.5–109.7 / 169.4–204.5) |
+| Cold prefill HTTP — 4K / 16K / 32K | **2,241 / 2,412 / 2,413 tok/s** (TTFT 1.8 / 6.8 / 13.6 s) |
+| Long prefill HTTP — 130K / 192K | **2,301 / 2,209 tok/s** (TTFT 56.5 / 86.9 s) |
+| Multi-slot aggregate `decode_batch` — B=2 / 3 / 4 | **96.7 / 129.1 / 149.4 tok/s** (median 20.68 / 23.24 / 26.77 ms per round) |
+| Spec verify @100 % — B2K2 / B2K3 / B4K1 | **188.5 / 216.0 / 206.8 tok/s** (median 31.84 / 37.03 / 38.68 ms) |
+| 4×192K concurrent (prompt 191,906 each) | **4/4** unique recall; wall **451.3 s**; TTFT 208.3 / 208.3 / 329.6 / 450.9 s |
+| Peak allocated engine memory (4×192K) | **18.38 GiB** (19,734,632,960 B); min device-free 25.01 GiB; min host `mem_available` 26.51 GiB |
+| Memory (26 GiB budget) | resident **12.71 GiB**; 1×192K peak **14.31 GiB** (KV/QSA 1.26 GiB); 1×256K peak **14.56 GiB**; 4×192K peak **18.38 GiB**; KV/QSA 7,040 B/token |
+| Power / thermals | configured 80/80/80 W; observed PPT sensor mean **78.7 W** / max **80.1 W** (prefill), mean **78.5** / max **79.6 W** (decode); max temp 80 °C |
+| Quality / compatibility | MMLU **232/300 (77.33 %)**; GSM8K **97/100 (97.0 %)**; agentic **22/22**; needles 32K–130K **4/4, 28/28 + 4/4 multi-hop**, 260K **7/7 + multi-hop**; formats **45/45**; sessions **5/5** + cache/concurrency 2/2; vision OK |
+
+Method: same `hx/http_bench.py` (12 samples/task, 128 tokens, 6,200 B corpus prompts) and
+`hx/ctx_http.py` (32 output tokens, cold prompt) as the HX 370 campaign; multi-slot and spec
+use direct `decode_batch` / `decode_batch_spec_k` (12 timed rounds after 4 warmings).
+Raw files: `evals/speed-qwen4-q2pro-strixhalo-20261229.json`,
+`evals/speed-{single,prefill,multislot,multislot-spec}-qwen4-q2pro-strixhalo-20261229.jsonl`,
+`evals/long-multislot-qwen4-q2pro-strixhalo.json`.
+
 ## Charts
 
 | Chart | Light | Dark |
@@ -315,5 +344,6 @@ the exact values used by the charts.
   long-context tests were not run on the baselines; `llama.cpp`'s Q8 KV and workspace
   numbers are derived/estimated. Runtime workspace is configurable via
   `--chunk`/`HX_ENGINE_CHUNK` (default 2048, ~1.65 GiB; chunk=4096 ~2.92 GiB).
-- **Hardware scope.** These numbers are for this HX 370 / 890M machine at 35 W.
-  Radeon 780M (`gfx1103`) and Strix Halo / 8060S (`gfx1151`) validation is still pending.
+- **Hardware scope.** Primary head-to-head numbers are for the HX 370 / 890M machine at 35 W.
+  Strix Halo / 8060S (`gfx1151`) was validated separately under the 26 GiB budget / performance 80 W
+  configuration above; Radeon 780M (`gfx1103`) validation is still pending.

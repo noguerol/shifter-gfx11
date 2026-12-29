@@ -119,6 +119,24 @@ Memory accounting: Q2-PRO resident 12.72 GiB (arenas 11.07 + runtime 1.65);
 KV/QSA 7,040 B/token in shared 4096-token blocks + 63.1 MiB state per active slot; block refcount
 snapshots V2 (`SHFTKVK2`), shared-prefix disk load ~0.03 s, restored prompt ~0.56 s.
 
+## Strix Halo validation — `gfx1151`, 26 GiB budget (32 GB-equivalent), performance 80 W
+
+Measured on Ryzen AI Max+ 395 / Radeon 8060S (`gfx1151`), 128 GB host constrained to
+`MemoryMax=26G` + `MemorySwapMax=0` + `HX_MEM_BUDGET_MIB=26624`, `platform_profile=performance`,
+PPT 80/80/80 W (observed 78.7 W mean / 80.1 W max prefill; 78.5 / 79.6 W decode; max 80 °C),
+`CTX=196608`, same Q2-PRO + `mtp3-q2pro-ft` + QSA window profile:
+
+- Single-slot decode 12 samples/task: **117.6 / 99.5 / 187.7 tok/s** (code/prose/copy).
+- Cold prefill HTTP 4K/16K/32K: **2,241 / 2,412 / 2,413 tok/s**; 130K **2,301**, 192K **2,209 tok/s**.
+- Multi-slot `decode_batch` B2/B3/B4: **96.7 / 129.1 / 149.4** agg tok/s; spec @100 %:
+  **188.5 / 216.0 / 206.8** (B2K2/B2K3/B4K1).
+- 4×192K concurrent: **4/4**, wall **451.3 s**, peak allocated **18.38 GiB**; min host
+  `mem_available` 26.5 GiB; budget cap 26 GiB respected.
+- Memory: resident 12.71 GiB; 1×192K peak 14.31 GiB (KV/QSA 1.26 GiB); 1×256K peak 14.56 GiB;
+  4×192K peak 18.38 GiB. Quality/needles/formats/sessions identical to HX 370 35 W
+  (MMLU 232/300, GSM 97/100, agentic 22/22, needles 7/7+multi-hop 32K–260K, formats 45/45,
+  sessions 5/5, vision OK).
+
 ## Speed summary — Q2-PRO + `mtp3-q2pro-ft` (35 W, 32 GB)
 
 - Single-slot HTTP 12 samples/task, refreshed **2026-12-28** on current main build
@@ -132,6 +150,12 @@ snapshots V2 (`SHFTKVK2`), shared-prefix disk load ~0.03 s, restored prompt ~0.5
   `speed-prefill-qwen4-q2pro-20261228.jsonl`, `speed-multislot-qwen4-q2pro-20261228.jsonl`,
   `speed-multislot-spec-qwen4-q2pro-20261228.jsonl`, `long-multislot-qwen4-q2pro.json`,
   `context-memory-qwen4-q2pro.json`.
+- Strix Halo files: `speed-qwen4-q2pro-strixhalo-20261229.json`,
+  `speed-single-qwen4-q2pro-strixhalo-20261229.jsonl`,
+  `speed-prefill-qwen4-q2pro-strixhalo-20261229.jsonl`,
+  `speed-multislot-qwen4-q2pro-strixhalo-20261229.jsonl`,
+  `speed-multislot-spec-qwen4-q2pro-strixhalo-20261229.jsonl`,
+  `long-multislot-qwen4-q2pro-strixhalo.json`.
 
 ## Datasets and reproducibility
 
@@ -154,6 +178,7 @@ python3 evals/run_suite.py qwen4-q2pro http://127.0.0.1:8081/v1 \
 - `formats-depth-qwen4-q2pro.{json,raw.jsonl}`, `formats-depth-fullctx-qwen4-q2pro.{json,raw.jsonl}`
 - `sessions-long-qwen4-q2pro.{json,raw.jsonl}`, `eval-suite-qwen4-q2pro.json`
 - `long-multislot-qwen4-q2pro.json`, `context-memory-qwen4-q2pro.json`, `speed-qwen4-q2pro.json`
+- `speed-qwen4-q2pro-strixhalo-20261229.json`, `speed-*-qwen4-q2pro-strixhalo-20261229.jsonl`, `long-multislot-qwen4-q2pro-strixhalo.json`
 
 ### Historical baseline artifacts (reference only; legacy checkpoint no longer published)
 

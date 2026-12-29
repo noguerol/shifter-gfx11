@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | **Radeon 890M / 880M** (Ryzen AI HX 370/470, etc.) | `gfx1150` (RDNA3.5) | **Verified** | All 35 W measurements and HF release were made on Ryzen AI 9 HX 370 / Radeon 890M (16 CU, 32 GB LPDDR5X-7500, Bazzite, RADV 26.3.2, kernel 7.3.8). |
 | Radeon 780M (Ryzen 7 8745HS / 7840U, etc.) | `gfx1103` (RDNA3) | **Expected, not yet validated for this release** | Code paths support RDNA3 cooperative-matrix and non-cooperative fallback (`vit_*_rdna2`); a 35 W validation run is still pending. |
-| Radeon 8060S / 8050S (Strix Halo) | `gfx1151` (RDNA3.5) | **Expected, not yet validated for this release** | Architecture shares RDNA3.5 kernels; memory/context tuning differs (large unified memory); validation run pending. |
+| Radeon 8060S / 8050S (Strix Halo) | `gfx1151` (RDNA3.5) | **Verified (26 GiB budget, performance 80 W)** | Ryzen AI Max+ 395 / Radeon 8060S, 128 GB host constrained to 26 GiB (`MemoryMax=26G`, `MemorySwapMax=0`, `HX_MEM_BUDGET_MIB=26624`); Q2-PRO decode 117.6/99.5/187.7 tok/s, prefill 2,241/2,412/2,413 tok/s, 4×192K 4/4 peak 18.38 GiB; quality/needles/formats/sessions parity. Real 24 GB hardware still pending. |
 | Discrete AMD Vulkan GPUs | RDNA3/RDNA4 | Not target | Used only as a local engineering bench for relative ablations; no HX 370 performance claims. |
 | NVIDIA / Intel / ROCm / CPU | — | Not supported | Pure Vulkan RADV target; no ROCm/HIP/CUDA runtime. |
 
@@ -66,7 +66,7 @@
   232/300 (77.33%), GSM 97/100 (97.0%), agentic 22/22, needles 7/7+multi-hop at
   32K–260K, formats 45/45 at 16K + full-context 260K checks, sessions 5/5
   (cache/concurrency isolation 2/2). Tool-call JSON-fence fallback and session
-  history preservation are covered by unit/regression tests (126 tests OK,
+  history preservation are covered by unit/regression tests (134 tests OK,
   1 skipped). Run them with
   `evals/run_suite.py` or `make eval-suite` (see `evals/README.md`); quality sample
   is indicative only. A multi-batch session-cache invalidation bug found by the

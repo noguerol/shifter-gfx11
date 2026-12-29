@@ -43,8 +43,8 @@ The previous 3.0/2.5 bpw checkpoint (`qwen4-e1-smooth12`) has been removed from 
 ## Scope
 
 - **Target:** local coding/tool-calling agents on **24–32 GB unified-memory AMD RDNA3/3.5 APUs**.
-- **Verified:** Ryzen AI 9 HX 370 / Radeon 890M (`gfx1150`), 32 GB, 35 W.
-- **Pending:** Radeon 780M (`gfx1103`), Strix Halo / 8060S (`gfx1151`), real 24 GB and 16 GB hardware.
+- **Verified:** Ryzen AI 9 HX 370 / Radeon 890M (`gfx1150`), 32 GB, 35 W; Ryzen AI Max+ 395 / Radeon 8060S (`gfx1151`), 26 GiB memory budget (32 GB-equivalent), AC performance 80 W.
+- **Pending:** Radeon 780M (`gfx1103`), real 24 GB and 16 GB hardware.
 - **16 GB:** experimental cap-simulation only — 12 GiB cap, `chunk=512`, one 8K slot; 24 GB is the practical floor.
 - **Runtime required:** standard `llama.cpp` cannot load this checkpoint; ExLlamaV3 will not use the fork's LUT3/router/KV-Q4 paths.
 - **Quality evidence is small:** MMLU-300 + GSM8K-100 + 22-case agentic smoke + long-context/format/session suites; parity within noise, not a broad benchmark claim.
@@ -73,6 +73,21 @@ The previous 3.0/2.5 bpw checkpoint (`qwen4-e1-smooth12`) has been removed from 
 | 16 GB experimental cap-sim (12 GiB) | **1×8K** (`chunk=512`, `capacity=8192`, 1 slot) |
 
 Speed rows refreshed **2026-12-28** on current main build (`build/engine` SHA-256 `0a5a3e93…`). Full methodology/charts: [`docs/BENCHMARKS.md`](https://github.com/noguerol/shifter-gfx11/blob/main/docs/BENCHMARKS.md) · [`evals/README.md`](https://huggingface.co/off-engineering/Qwen4-35B-A3B-shifter-gfx11/blob/main/evals/README.md).
+
+### Strix Halo (`gfx1151`, Ryzen AI Max+ 395 / Radeon 8060S), 26 GiB budget, performance 80 W
+
+Verified with cgroup `MemoryMax=26G` + `MemorySwapMax=0` and `HX_MEM_BUDGET_MIB=26624` (32 GB-equivalent budget), `platform_profile=performance`, PPT limits 80/80/80 W (observed 78.7 W mean / 80.1 W max prefill; 78.5 / 79.6 W decode), same Q2-PRO checkpoint/configuration as HX 370.
+
+| Metric | Strix Halo result |
+| --- | ---: |
+| Single-slot decode — code / prose / copy | **117.6 / 99.5 / 187.7 tok/s** (12 samples/task) |
+| Cold prefill — 4K / 16K / 32K | **2,241 / 2,412 / 2,413 tok/s** |
+| Long prefill — 130K / 192K | **2,301 / 2,209 tok/s** |
+| Multi-slot aggregate decode — B=2 / 3 / 4 | **96.7 / 129.1 / 149.4 tok/s** |
+| Spec verify @100 % — B2K2 / B2K3 / B4K1 | **188.5 / 216.0 / 206.8 tok/s** |
+| Memory under 26 GiB budget | resident **12.71 GiB**; 1×192K peak **14.31 GiB**; 1×256K **14.56 GiB**; 4×192K peak **18.38 GiB**; KV/QSA 7,040 B/token |
+| 4×192K concurrent | **4/4**, wall **451.3 s**, peak allocated **18.38 GiB** |
+| Quality / compatibility | MMLU **232/300**, GSM **97/100**, agentic **22/22**; needles 32–130K 28/28+multi-hop, 260K **7/7+multi-hop**; formats **45/45**; sessions **5/5**; vision OK |
 
 ## Files
 
@@ -119,8 +134,9 @@ export HX_PREFILL_CHUNK=512 HX_ENGINE_CHUNK=2048 HX_MEM_RESERVE_MIB=512 HX_HEAD_
 
 ## Changelog
 
-### Unreleased — 2026-12-28
+### Unreleased — 2026-12-29
 
+- **Strix Halo (`gfx1151`) validation:** performance 80 W, 26 GiB budget: decode **117.6 / 99.5 / 187.7 tok/s**, prefill **2,241 / 2,412 / 2,413 tok/s**, multi-slot **96.7 / 129.1 / 149.4 tok/s**, spec **188.5 / 216.0 / 206.8 tok/s**; 4×192K 4/4, peak **18.38 GiB**; quality/formats/sessions parity.
 - **HF cleanup:** removed the legacy 3.0/2.5 bpw checkpoint; `q2pro-2bpw/` is the only checkpoint.
 - **Speed refresh:** single-slot 64.6 / 55.3 / 104.5 tok/s (code/prose/copy); prefill 975 / 1,062 / 1,061 tok/s (4K/16K/32K); multi-slot 63.7 / 79.6 / 90.2 tok/s; speculative 101.9 / 108.3 / 110.9 tok/s. Quality unchanged (MMLU 232/300, GSM 97/100, agentic 22/22).
 - **Runtime (opt-in):** `QWEN4_QSA_WINDOW=1` bit-exact selector (+1.7 % prefill at 130K); LUT2-G32 prefill expansion and BF16→EXL3 pipeline tooling in the GitHub repo.

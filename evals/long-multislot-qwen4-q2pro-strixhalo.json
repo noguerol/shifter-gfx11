@@ -1,0 +1,249 @@
+{
+  "context": 192000,
+  "workers": 4,
+  "wall_s": 451.3,
+  "all_ok": true,
+  "results": [
+    {
+      "i": 0,
+      "expected": "SLOT-0-192000-7220",
+      "ok": true,
+      "out": "**SLOT-0-192000-7220**",
+      "error": null,
+      "prompt_tokens": 191906,
+      "completion_tokens": 18,
+      "ttft_s": 208.342,
+      "wall_s": 329.63,
+      "finish": "stop",
+      "malformed": null
+    },
+    {
+      "i": 1,
+      "expected": "SLOT-1-192000-1914",
+      "ok": true,
+      "out": "SLOT-1-192000-1914",
+      "error": null,
+      "prompt_tokens": 191906,
+      "completion_tokens": 16,
+      "ttft_s": 329.621,
+      "wall_s": 451.258,
+      "finish": "stop",
+      "malformed": null
+    },
+    {
+      "i": 2,
+      "expected": "SLOT-2-192000-0122",
+      "ok": true,
+      "out": "code SLOT-2-192000-0122",
+      "error": null,
+      "prompt_tokens": 191906,
+      "completion_tokens": 16,
+      "ttft_s": 450.915,
+      "wall_s": 451.289,
+      "finish": "stop",
+      "malformed": null
+    },
+    {
+      "i": 3,
+      "expected": "SLOT-3-192000-1485",
+      "ok": true,
+      "out": "SLOT-3-192000-1485",
+      "error": null,
+      "prompt_tokens": 191906,
+      "completion_tokens": 16,
+      "ttft_s": 208.331,
+      "wall_s": 212.083,
+      "finish": "stop",
+      "malformed": null
+    }
+  ],
+  "peak": {
+    "max_allocated": 19734632960,
+    "max_device_usage": 19621216256,
+    "min_device_free": 26855120896,
+    "min_mem_available_mib": 27148.01171875,
+    "samples": 116
+  },
+  "samples": [
+    {
+      "t": 1798554483.62,
+      "allocated_bytes": 19071408640,
+      "allocated_device_bytes": 18945657344,
+      "device_local_usage": 18957991936,
+      "device_local_free_bytes": 27270955008,
+      "mem_available_mib": 27819.35546875,
+      "kv_qsa_committed_bytes": 692060160
+    },
+    {
+      "t": 1798554486.87,
+      "allocated_bytes": 19129080320,
+      "allocated_device_bytes": 19003329024,
+      "device_local_usage": 19015663616,
+      "device_local_free_bytes": 27232288768,
+      "mem_available_mib": 27783.15234375,
+      "kv_qsa_committed_bytes": 749731840
+    },
+    {
+      "t": 1798554490.15,
+      "allocated_bytes": 19157916160,
+      "allocated_device_bytes": 19032164864,
+      "device_local_usage": 19044499456,
+      "device_local_free_bytes": 27212910592,
+      "mem_available_mib": 27738.99609375,
+      "kv_qsa_committed_bytes": 778567680
+    },
+    {
+      "t": 1798554493.39,
+      "allocated_bytes": 19186752000,
+      "allocated_device_bytes": 19061000704,
+      "device_local_usage": 19073335296,
+      "device_local_free_bytes": 27193663488,
+      "mem_available_mib": 27732.984375,
+      "kv_qsa_committed_bytes": 807403520
+    },
+    {
+      "t": 1798554496.67,
+      "allocated_bytes": 19215587840,
+      "allocated_device_bytes": 19089836544,
+      "device_local_usage": 19102171136,
+      "device_local_free_bytes": 27174285312,
+      "mem_available_mib": 27677.09765625,
+      "kv_qsa_committed_bytes": 836239360
+    },
+    {
+      "t": 1798554500.04,
+      "allocated_bytes": 19273259520,
+      "allocated_device_bytes": 19147508224,
+      "device_local_usage": 19159842816,
+      "device_local_free_bytes": 27135668224,
+      "mem_available_mib": 27696.875,
+      "kv_qsa_committed_bytes": 893911040
+    },
+    {
+      "t": 1798554503.36,
+      "allocated_bytes": 19302095360,
+      "allocated_device_bytes": 19176344064,
+      "device_local_usage": 19188678656,
+      "device_local_free_bytes": 27116437504,
+      "mem_available_mib": 27708.953125,
+      "kv_qsa_committed_bytes": 922746880
+    },
+    {
+      "t": 1798554506.7,
+      "allocated_bytes": 19330931200,
+      "allocated_device_bytes": 19205179904,
+      "device_local_usage": 19217514496,
+      "device_local_free_bytes": 27097018368,
+      "mem_available_mib": 27633.46484375,
+      "kv_qsa_committed_bytes": 951582720
+    },
+    {
+      "t": 1798554510.01,
+      "allocated_bytes": 19359767040,
+      "allocated_device_bytes": 19234015744,
+      "device_local_usage": 19246350336,
+      "device_local_free_bytes": 27077640192,
+      "mem_available_mib": 27569.96484375,
+      "kv_qsa_committed_bytes": 980418560
+    },
+    {
+      "t": 1798554513.05,
+      "allocated_bytes": 19388602880,
+      "allocated_device_bytes": 19262851584,
+      "device_local_usage": 19275186176,
+      "device_local_free_bytes": 27058388992,
+      "mem_available_mib": 27575.96875,
+      "kv_qsa_committed_bytes": 1009254400
+    },
+    {
+      "t": 1798554516.13,
+      "allocated_bytes": 19446274560,
+      "allocated_device_bytes": 19320523264,
+      "device_local_usage": 19332857856,
+      "device_local_free_bytes": 27019755520,
+      "mem_available_mib": 27518.63671875,
+      "kv_qsa_committed_bytes": 1066926080
+    },
+    {
+      "t": 1798554519.21,
+      "allocated_bytes": 19475110400,
+      "allocated_device_bytes": 19349359104,
+      "device_local_usage": 19361693696,
+      "device_local_free_bytes": 27000406016,
+      "mem_available_mib": 27469.1484375,
+      "kv_qsa_committed_bytes": 1095761920
+    },
+    {
+      "t": 1798554522.33,
+      "allocated_bytes": 19503946240,
+      "allocated_device_bytes": 19378194944,
+      "device_local_usage": 19390529536,
+      "device_local_free_bytes": 26981179392,
+      "mem_available_mib": 27441.6328125,
+      "kv_qsa_committed_bytes": 1124597760
+    },
+    {
+      "t": 1798554525.46,
+      "allocated_bytes": 19532782080,
+      "allocated_device_bytes": 19407030784,
+      "device_local_usage": 19419365376,
+      "device_local_free_bytes": 26990215168,
+      "mem_available_mib": 27325.375,
+      "kv_qsa_committed_bytes": 1153433600
+    },
+    {
+      "t": 1798554528.55,
+      "allocated_bytes": 19561617920,
+      "allocated_device_bytes": 19435866624,
+      "device_local_usage": 19448201216,
+      "device_local_free_bytes": 26970808320,
+      "mem_available_mib": 27226.1875,
+      "kv_qsa_committed_bytes": 1182269440
+    },
+    {
+      "t": 1798554531.71,
+      "allocated_bytes": 19590453760,
+      "allocated_device_bytes": 19464702464,
+      "device_local_usage": 19477037056,
+      "device_local_free_bytes": 26951581696,
+      "mem_available_mib": 27148.01171875,
+      "kv_qsa_committed_bytes": 1211105280
+    },
+    {
+      "t": 1798554534.82,
+      "allocated_bytes": 19619289600,
+      "allocated_device_bytes": 19493538304,
+      "device_local_usage": 19505872896,
+      "device_local_free_bytes": 26932236288,
+      "mem_available_mib": 27386.54296875,
+      "kv_qsa_committed_bytes": 1239941120
+    },
+    {
+      "t": 1798554537.96,
+      "allocated_bytes": 19648125440,
+      "allocated_device_bytes": 19522374144,
+      "device_local_usage": 19534708736,
+      "device_local_free_bytes": 26913009664,
+      "mem_available_mib": 27355.18359375,
+      "kv_qsa_committed_bytes": 1268776960
+    },
+    {
+      "t": 1798554541.11,
+      "allocated_bytes": 19705797120,
+      "allocated_device_bytes": 19580045824,
+      "device_local_usage": 19592380416,
+      "device_local_free_bytes": 26874376192,
+      "mem_available_mib": 27256.46875,
+      "kv_qsa_committed_bytes": 1326448640
+    },
+    {
+      "t": 1798554544.28,
+      "allocated_bytes": 19734632960,
+      "allocated_device_bytes": 19608881664,
+      "device_local_usage": 19621216256,
+      "device_local_free_bytes": 26855120896,
+      "mem_available_mib": 27285.875,
+      "kv_qsa_committed_bytes": 1355284480
+    }
+  ]
+}

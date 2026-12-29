@@ -1,0 +1,176 @@
+{
+  "label": "qwen4-q2pro",
+  "timestamp_utc": "2026-12-29T15:30:00+00:00",
+  "hardware": "AMD Ryzen AI Max+ 395 / Radeon 8060S (gfx1151, RADV STRIX_HALO), 128 GB host, AC",
+  "memory_budget": {
+    "profile": "32 GB system equivalent",
+    "cgroup_memory_max_gib": 26,
+    "engine_mem_budget_mib": 26624,
+    "memory_swap_mib": 0,
+    "device_local_heap_reported_gib": 83.66
+  },
+  "power": {
+    "platform_profile": "performance",
+    "ppt_limits_w": [
+      80,
+      80,
+      80
+    ],
+    "observed_ppt_w": {
+      "prefill_mean": 78.7,
+      "prefill_max": 80.1,
+      "decode_mean": 78.5,
+      "decode_max": 79.6
+    },
+    "max_temp_c": 80.0
+  },
+  "checkpoint": "q2pro-2bpw (Q2-PRO 2.0 bpw EXL3, 12.71 GiB resident, MTP-3 K=4, QSA window on)",
+  "runtime": {
+    "commit": "141afeb",
+    "engine_sha256": "3e0fc3f401cf2430aebc2fe1d2e20b42860b93dc3c7beec07bda11ae7cdbee17",
+    "chunk": 2048,
+    "prefill_chunk": 512,
+    "context": 196608,
+    "slots": 4,
+    "qsa_topp": 128,
+    "kv": "Q4 7040 B/token"
+  },
+  "single_slot_decode_tok_s": {
+    "code": {
+      "mean": 117.6,
+      "median": 117.9,
+      "min": 104.99,
+      "max": 128.77,
+      "n": 12
+    },
+    "prose": {
+      "mean": 99.49,
+      "median": 100.53,
+      "min": 89.54,
+      "max": 109.73,
+      "n": 12
+    },
+    "copy": {
+      "mean": 187.73,
+      "median": 185.59,
+      "min": 169.41,
+      "max": 204.45,
+      "n": 12
+    }
+  },
+  "prefill_http": [
+    {
+      "prompt_tokens": 4132,
+      "ttft_s": 1.8,
+      "prefill_tok_s": 2241
+    },
+    {
+      "prompt_tokens": 16420,
+      "ttft_s": 6.8,
+      "prefill_tok_s": 2412
+    },
+    {
+      "prompt_tokens": 32804,
+      "ttft_s": 13.6,
+      "prefill_tok_s": 2413
+    },
+    {
+      "prompt_tokens": 130036,
+      "ttft_s": 56.5,
+      "prefill_tok_s": 2301
+    },
+    {
+      "prompt_tokens": 192036,
+      "ttft_s": 86.9,
+      "prefill_tok_s": 2209
+    }
+  ],
+  "multislot_decode_batch": [
+    {
+      "B": 2,
+      "med_ms": 20.68,
+      "min_ms": 19.37,
+      "max_ms": 22.19,
+      "agg_tok_s": 96.7,
+      "rounds": 12
+    },
+    {
+      "B": 3,
+      "med_ms": 23.24,
+      "min_ms": 21.93,
+      "max_ms": 25.44,
+      "agg_tok_s": 129.1,
+      "rounds": 12
+    },
+    {
+      "B": 4,
+      "med_ms": 26.77,
+      "min_ms": 24.48,
+      "max_ms": 30.64,
+      "agg_tok_s": 149.4,
+      "rounds": 12
+    }
+  ],
+  "multislot_spec_100pct": [
+    {
+      "B": 2,
+      "K": 2,
+      "med_ms": 31.84,
+      "min_ms": 30.19,
+      "max_ms": 34.25,
+      "agg_tok_s_at100": 188.5,
+      "rounds": 12
+    },
+    {
+      "B": 2,
+      "K": 3,
+      "med_ms": 37.03,
+      "min_ms": 35.92,
+      "max_ms": 38.11,
+      "agg_tok_s_at100": 216.0,
+      "rounds": 12
+    },
+    {
+      "B": 4,
+      "K": 1,
+      "med_ms": 38.68,
+      "min_ms": 37.62,
+      "max_ms": 40.55,
+      "agg_tok_s_at100": 206.8,
+      "rounds": 12
+    }
+  ],
+  "long_multislot_4x192k": {
+    "workers": 4,
+    "context": 192000,
+    "wall_s": 451.3,
+    "all_ok": true,
+    "peak_max_allocated_bytes": 19734632960,
+    "peak_max_allocated_gib": 18.379,
+    "max_device_usage_gib": 18.274,
+    "min_device_free_gib": 25.011,
+    "min_mem_available_gib": 26.51
+  },
+  "memory_gib": {
+    "engine_resident": 12.71,
+    "single_192k_peak_allocated": 14.312,
+    "single_192k_peak_device_usage": 14.206,
+    "single_192k_min_device_free": 27.733,
+    "single_192k_kv_qsa_committed": 1.262,
+    "single_260k_peak_allocated": 14.564,
+    "single_260k_kv_qsa_committed": 1.719,
+    "four_192k_peak_allocated": 18.379,
+    "budget_cap": 26.0
+  },
+  "quality_parity": {
+    "mmlu_300": "232/300 = 77.33%",
+    "gsm8k_100": "97/100 = 97.0%",
+    "combined": "329/400 = 82.25%",
+    "agentic": "22/22",
+    "needles_32k_130k": "4/4, 28/28 needles, 4/4 multi-hop",
+    "needles_260k": "7/7 + multi-hop",
+    "formats_16k": "45/45, 0 malformed, 0 truncated",
+    "sessions": "5/5 checkpoints, cache 2/2, concurrent 2/2",
+    "vision": "on-demand mmproj OK"
+  }
+}
