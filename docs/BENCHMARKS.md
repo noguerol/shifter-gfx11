@@ -249,6 +249,33 @@ Raw files: `evals/speed-qwen4-q2pro-strixhalo-20261229.json`,
 `evals/speed-{single,prefill,multislot,multislot-spec}-qwen4-q2pro-strixhalo-20261229.jsonl`,
 `evals/long-multislot-qwen4-q2pro-strixhalo.json`.
 
+## 16/24 GB cap-sim profiles (v0.4.0, 2026-12-29)
+
+Recalculated with the ~2.0 GiB headless Linux overhead measured on the HX 370 test machine, the v0.4.0
+`alloc_host` fallback fix and a RADV unified APU heap (`radv_enable_unified_heap_on_apu=true`).
+All are **cap-sim** (engine `HX_MEM_BUDGET_MIB`), not real 16/24 GB hardware validation. 16 GB also
+requires BIOS UMA=512 MB and minimal headless OS; 24 GB assumes the recovered ~20 GiB engine budget.
+
+| Profile | Cap | Prompt tested | Result | Peak engine | Wall |
+| --- | ---: | ---: | --- | ---: | ---: |
+| 16 GB, chunk512, 1×16K | 12.0 GiB | 15,785 tok | OK | 11.97 GiB | 21 s |
+| 16 GB, chunk128, ~1×56K | 12.0 GiB | ~54K target | HTTP 503 (no room) | idle 11.51 GiB | — |
+| 16 GB, chunk512, 1×32K | 12.25 GiB | 34,258 tok | OK | 12.05 GiB | 45 s |
+| 16 GB, chunk512, 1×64K | 12.5 GiB | 60,862 tok | OK | 12.21 GiB | 81 s |
+| 16 GB, chunk128, 1×128K | 12.5 GiB | 116,076 tok | OK | 12.35 GiB final | 309 s |
+| 16 GB, chunk512, 1×160K | 13.0 GiB | 146,995 tok | OK | 12.79 GiB | 222 s |
+| 16 GB, chunk128, 1×192K | 13.0 GiB | 175,622 tok | OK | 12.74 GiB | 491 s |
+| 24 GB, **4×192K** | 20.0 GiB | 180,410 ×4 | **4/4 OK** | 17.97 GiB | 389 s |
+| 24 GB, **1×1M** chunk512 | 20.0 GiB | 971,259 tok | OK | 18.31 GiB | 795 s |
+| 24 GB, 1×768K | 20.0 GiB | 725,022 tok | OK | 17.62 GiB | 429 s |
+| 24 GB, 1×512K | 20.0 GiB | 472,664 tok | OK | 15.93 GiB | 243 s |
+| 24 GB, 1×256K | 20.0 GiB | 232,251 tok | OK | 14.31 GiB | 106 s |
+
+Raw summary: `evals/profiles-16-24gb-20261229.json`. `chunk128` is ~2× slower in prefill; full 4×192K
+and 1×1M peaks extrapolate to ~18.3–18.8 GiB under the 20 GiB cap. Earlier 17.5 GiB / 8K cap-sim rows
+above remain valid historical measurements for the older caps; the v0.4.0 profiles supersede them when
+the unified heap/headless assumptions hold.
+
 ## Charts
 
 | Chart | Light | Dark |
@@ -338,8 +365,9 @@ the exact values used by the charts.
   matrix passes 28/28 + 4/4 up to 130,021 tokens; filled 260,023 tokens passes 7/7 + 1/1
   on 32 GB; 32 GB concurrent profiles **4×192K** (4/4, 768K tokens), 4×128K, 2×128K,
   4×70K pass; 24 GB cap-sim under 17.5 GiB passes **4×128K** (4/4, 512K tokens),
-  1×256K, 2×128K, 1×128K and 2×64K; 16 GB cap-sim 1×8K with chunk512 is experimental
-  (real 24/16 GB hardware pending). Formats 45/45 at 16K, full-slot 260K format checks
+  1×256K, 2×128K, 1×128K and 2×64K; 16 GB cap-sim 1×8K with chunk512 is experimental.
+  v0.4.0 headless recalculation + unified heap extends the cap-sim tests to 24 GB 4×192K/1×1M
+  and 16 GB 1×16K–175K (see the v0.4.0 section above; real 24/16 GB hardware pending). Formats 45/45 at 16K, full-slot 260K format checks
   and sessions 5/5 (cache/concurrency isolation 2/2) pass on Q2-PRO. Concurrent
   long-context tests were not run on the baselines; `llama.cpp`'s Q8 KV and workspace
   numbers are derived/estimated. Runtime workspace is configurable via
