@@ -1,11 +1,12 @@
-# Quality and agentic evaluation artifacts — `qwen4-q2pro` (primary) + legacy `qwen4-e1-smooth12`
+# Quality and agentic evaluation artifacts — `qwen4-q2pro` (Q2-PRO 2.0 bpw)
 
 Release evaluation runs against the 35 W `shifter-gfx11` service.
 All results below use the same protocol (`hx/eval.py`, `hx/eval_agentic.py`, `evals/eval_long.py`,
 `evals/eval_formats.py`, `evals/eval_sessions.py`, seed `1234`, greedy/`temperature=0`,
 `chat_template_kwargs.enable_thinking=false`, one request at a time).
-`qwen4-q2pro` + `mtp3-q2pro-ft` is the v0.3.0 primary checkpoint; legacy `qwen4-e1-smooth12` results
-are kept below/alongside for comparison.
+`qwen4-q2pro` + `mtp3-q2pro-ft` is the current checkpoint (`q2pro-2bpw/` on HF). Historical
+baseline artifacts (`qwen4-e1-smooth12`, `shifter-780m`, `llama.cpp`) are kept only for comparison;
+the legacy checkpoint is no longer published.
 
 ## Summary — current primary `qwen4-q2pro`
 
@@ -21,7 +22,6 @@ are kept below/alongside for comparison.
 | Runtime / checkpoint | MMLU-300 | GSM8K-100 | Combined | Agentic |
 | --- | ---: | ---: | ---: | ---: |
 | **`shifter-gfx11` Q2-PRO 2.0 bpw** | **232/300 (77.33%)** | **97/100 (97.0%)** | **329/400 (82.25%)** | **22/22** |
-| `shifter-gfx11` legacy 3.0/2.5 bpw | 234/300 (78.0%) | 96/100 (96.0%) | 330/400 (82.5%) | 22/22 |
 | `shifter-780m` stock | 231/300 (77.0%) | 97/100 (97.0%) | 328/400 (82.0%) | 22/22 |
 | `llama.cpp` b13327 | 226/300 (75.33%) | 96/100 (96.0%) | 322/400 (80.5%) | 22/22 |
 
@@ -77,7 +77,7 @@ fence, etc.).
   **qwen_tool_xml 0/1** — residual model format drift at full context: emitted
   `<function=edit_file><path>README.md</path><parameter=target>...` instead of `<parameter=path>...`
   (malformed `missing_path`, not a runtime/parser bug; the same case passes 5/5 at 16K).
-- Legacy `qwen4-e1-smooth12` artifacts kept: 16K 45/45, 64K deep 9/9, 130K full-context 4/4.
+- Historical legacy `qwen4-e1-smooth12` artifacts kept for reference (not a published checkpoint).
 
 ### Bugs fixed during v0.3.0 smoke testing
 
@@ -93,14 +93,13 @@ fence, etc.).
 3. **Q2-PRO HF metadata:** preserved `response_template`/`model_input_names` in
    `tokenizer_config.json` and integer `bits: 3` for HF schema compatibility (per-tensor rates remain
    2.0/2.5/3.0 experts).
-4. `scripts/check_release.sh`: **126 tests OK (1 skipped)** + static invariants OK.
+4. `scripts/check_release.sh`: **134 tests OK (1 skipped)** + static invariants OK.
 
 ### Long sessions, cache and concurrency (`evals/eval_sessions.py`)
 
 Q2-PRO (`sessions-long-qwen4-q2pro.json`): **5/5 checkpoints passed** (JSON recall, tool call, XML
 recall, code facts, long structured generation), **cache isolation 2/2**, **concurrent isolation 2/2**,
-no malformed outputs. Legacy smooth12 run: 5/5 checkpoints, cache isolation 2/2, concurrent isolation
-2/2 (old artifacts retained).
+no malformed outputs.
 
 ## Long multislot and memory profiles (Q2-PRO)
 
@@ -116,18 +115,17 @@ slots are capped at **4** in `serve.py` (extra `--session-slots` are parked conv
 | 24 GB cap | **1 × 256K** / 2×128K / 1×128K / 2×64K | 128–260K | verified under cap; real 24 GB hardware pending |
 | 16 GB cap-sim (12 GiB) | **1 × 8K** (chunk512, capacity8192) | 8K | **1/1**, prompt 8,023 tok, idle 11.73 GiB, final ~11.9 GiB; real 16 GB hardware not validated |
 
-Memory accounting: Q2-PRO resident 12.72 GiB (arenas 11.07 + runtime 1.65), legacy 14.03 GiB;
+Memory accounting: Q2-PRO resident 12.72 GiB (arenas 11.07 + runtime 1.65);
 KV/QSA 7,040 B/token in shared 4096-token blocks + 63.1 MiB state per active slot; block refcount
 snapshots V2 (`SHFTKVK2`), shared-prefix disk load ~0.03 s, restored prompt ~0.56 s.
 
 ## Speed summary — Q2-PRO + `mtp3-q2pro-ft` (35 W, 32 GB)
 
-- Single-slot HTTP 12 samples/task, refreshed **2026-12-28** on current main build:
-  **64.6 / 55.3 / 104.5 tok/s** (code/prose/copy); previous 2026-12-24 campaign 62.9 / 54.8 /
-  104.8 (paired legacy baseline 63.0 / 55.6 / 106.1; legacy campaign 63.8 / 56.3 / 107.8).
-- Cold prefill 4K/16K/32K (2026-12-28): **975 / 1,062 / 1,061 tok/s** (previous 986 / 1,067 / 1,065;
-  legacy 960 / 1,060 / 1,059).
-- Direct single decode without MTP: 38.3 tok/s both Q2-PRO and legacy (EXL3 2.0/2.5/3.0 kernels parity).
+- Single-slot HTTP 12 samples/task, refreshed **2026-12-28** on current main build
+  (`0a5a3e93…`): **64.6 / 55.3 / 104.5 tok/s** (code/prose/copy); previous 2026-12-24 campaign
+  62.9 / 54.8 / 104.8.
+- Cold prefill 4K/16K/32K (2026-12-28): **975 / 1,062 / 1,061 tok/s** (previous 986 / 1,067 / 1,065).
+- Direct single decode without MTP: 38.3 tok/s (EXL3 2.0/2.5/3.0 kernels parity).
 - Multi-slot `decode_batch` B2/B3/B4 (2026-12-28): **63.7 / 79.6 / 90.2** agg tok/s; spec @100 %:
   **101.9 / 108.3 / 110.9** (B2K2/B2K3/B4K1; conditional).
 - Files: `speed-qwen4-q2pro.json`, `speed-single-qwen4-q2pro-20261228.jsonl`,
@@ -157,7 +155,7 @@ python3 evals/run_suite.py qwen4-q2pro http://127.0.0.1:8081/v1 \
 - `sessions-long-qwen4-q2pro.{json,raw.jsonl}`, `eval-suite-qwen4-q2pro.json`
 - `long-multislot-qwen4-q2pro.json`, `context-memory-qwen4-q2pro.json`, `speed-qwen4-q2pro.json`
 
-### Legacy `qwen4-e1-smooth12` (kept for reference)
+### Historical baseline artifacts (reference only; legacy checkpoint no longer published)
 
 - `mmlu300-gsm100-qwen4-e1-smooth12.{json,raw.jsonl}`, `agentic-qwen4-e1-smooth12.{json,raw.jsonl}`
 - `long-context-matrix-qwen4-e1-smooth12*.{json,raw.jsonl}`, `formats-depth-*qwen4-e1-smooth12*.{json,raw.jsonl}`
