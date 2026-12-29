@@ -372,10 +372,16 @@ Buffer Gpu::make(std::size_t bytes, VkMemoryPropertyFlags props, uint32_t type, 
   check(vkCreateBuffer(device_, &bci, nullptr, &b.buffer), what);
   VkMemoryRequirements req;
   vkGetBufferMemoryRequirements(device_, b.buffer, &req);
-  if (type == UINT32_MAX)
+  if (type == UINT32_MAX) {
     type = find_memory(req.memoryTypeBits, props, 0);
-  if (type == UINT32_MAX)
-    throw Error(std::string("no memory type for ") + what);
+    if (type == UINT32_MAX) {
+      // Let callers try a less strict property set (e.g. alloc_host falls back
+      // from HOST_CACHED to HOST_VISIBLE|HOST_COHERENT on unified RADV heaps).
+      vkDestroyBuffer(device_, b.buffer, nullptr);
+      b.buffer = VK_NULL_HANDLE;
+      return b;
+    }
+  }
   VkExportMemoryAllocateInfo exp{VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO};
   exp.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
   VkMemoryAllocateFlagsInfo flags{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO, exportable ? &exp : nullptr};
