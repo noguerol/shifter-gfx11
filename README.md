@@ -6,12 +6,14 @@
 
 Pure-Vulkan fork of [`busterwood/shifter-780m`](https://github.com/busterwood/shifter-780m), tuned for **Qwen4-35B-A3B coding agents** on unified-memory AMD APUs. No ROCm/HIP/CUDA.
 
-**Verified:** Ryzen AI 9 HX 370 / Radeon 890M (`gfx1150`), 32 GB, 35 W.  
-**Pending:** Radeon 780M (`gfx1103`), Strix Halo / 8060S (`gfx1151`), real 24 GB / 16 GB hardware.
+**Model / quant on Hugging Face:** [`off-engineering/Qwen4-35B-A3B-shifter-gfx11`](https://huggingface.co/off-engineering/Qwen4-35B-A3B-shifter-gfx11) → [`q2pro-2bpw/`](https://huggingface.co/off-engineering/Qwen4-35B-A3B-shifter-gfx11/tree/main/q2pro-2bpw) (Q2-PRO 2.0 bpw weights, `mtp3-q2pro-ft`, overlays, mmproj, config/tokenizer).
+
+**Verified:** Ryzen AI 9 HX 370 / Radeon 890M (`gfx1150`), 32 GB, 35 W; Strix Halo / Radeon 8060S (`gfx1151`) tested with 26 GiB budget.  
+**Pending:** Radeon 780M (`gfx1103`), real 24 GB / 16 GB hardware.
 
 ## What this fork adds
 
-- **Q2-PRO 2.0 bpw checkpoint (`qwen4-q2pro`):** unified BF16→EXL3 conversion — 12 layers at `3.0 bpw`, 16 at `2.5`, 12 at `2.0` (expert avg **2.50 bpw**; dense/shared 7, head 4, MTP 3, vision 6, embed 6) — **12.88 GiB safetensors / 12.72 GiB resident**, `moe_experts=9.66 GiB`; re-distilled `mtp3-q2pro-ft`. Published on HF as the only checkpoint in `q2pro-2bpw/` (legacy 3.0/2.5 bpw removed).
+- **Q2-PRO 2.0 bpw checkpoint (`qwen4-q2pro`, [`q2pro-2bpw/` on Hugging Face](https://huggingface.co/off-engineering/Qwen4-35B-A3B-shifter-gfx11/tree/main/q2pro-2bpw)):** unified BF16→EXL3 conversion — 12 layers at `3.0 bpw`, 16 at `2.5`, 12 at `2.0` (expert avg **2.50 bpw**; dense/shared 7, head 4, MTP 3, vision 6, embed 6) — **12.88 GiB safetensors / 12.72 GiB resident**, `moe_experts=9.66 GiB`; re-distilled `mtp3-q2pro-ft`. The only checkpoint published on HF.
 - **Overlays:** `lut3g64-v2.bin` (LUT3-G64 dense decode copies) and `e5_routers_top6_z8.bin` (40 MiB, distilled top-6 routers with top-8 mass preserved); optional at runtime. `QWEN4_QSA_WINDOW=1` is a bit-exact windowed QSA selector (+1.7 % at 130K; off by default).
 - **Reproducible model tooling:** `hx/exl3_pipeline/build_unified.py` + pinned `exllamav3_qwen4.patch` + mixed-precision recipe (`docs/EXL3_PIPELINE.md`); `hx/qat_lut2_gpu.py` output-aware QAT/STE LUT2 packer.
 - **Long context / low RAM:** sparse paged `Q4` KV/QSA (`ENGINE_KV_Q4=1`), block-shared 4096-token cache (**7,040 B/token**, 256K ≈ **1.72 GiB**), live Vulkan heap/host admission with clean HTTP 503 when over budget.
@@ -53,6 +55,7 @@ git clone https://github.com/noguerol/shifter-gfx11.git
 cd shifter-gfx11 && make -j$(nproc) && uv sync
 
 # Q2-PRO checkpoint (only checkpoint published on HF)
+# https://huggingface.co/off-engineering/Qwen4-35B-A3B-shifter-gfx11/tree/main/q2pro-2bpw
 hf download off-engineering/Qwen4-35B-A3B-shifter-gfx11 \
   --include "q2pro-2bpw/*" --local-dir /path/to/qwen4-release
 
