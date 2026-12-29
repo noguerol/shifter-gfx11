@@ -66,6 +66,18 @@ MB_LONG_PROMPT_TOKENS = int(os.environ.get("HX_MB_LONG_PROMPT_TOKENS", "32768"))
 MB_MAX_ACTIVE_TOKENS = int(os.environ.get("HX_MB_MAX_ACTIVE_TOKENS", "150000"))
 MB_OUTPUT_RESERVE = int(os.environ.get("HX_MB_OUTPUT_RESERVE", "8192"))
 MB_MIN_FREE_MIB = int(os.environ.get("HX_MB_MIN_FREE_MIB", "1536"))
+# Fair decode time slice per prefill chunk in multi-batch mode: after a prefill
+# chunk, run decode rounds until their elapsed time reaches this multiple of the
+# chunk time (capped by max rounds). Prevents 1 token/slot per prefill chunk
+# starvation when several long prompts are being prefilled concurrently.
+try:
+    MB_DECODE_RATIO = max(0.0, float(os.environ.get("HX_MB_DECODE_RATIO", "3.0")))
+except ValueError:
+    MB_DECODE_RATIO = 3.0
+try:
+    MB_DECODE_MAX_ROUNDS = max(1, int(os.environ.get("HX_MB_DECODE_MAX_ROUNDS", "64")))
+except ValueError:
+    MB_DECODE_MAX_ROUNDS = 64
 # GPU memory admission (VK_EXT_memory_budget + engine allocation accounting).
 # Reserve is the free headroom kept in GPU heaps before accepting a long prompt;
 # HX_MEM_BUDGET_MIB (0 = off) caps the engine's total allocated GPU bytes (useful
@@ -1496,7 +1508,9 @@ class Engine:
                 self.fg_saved_tokens = None
                 # M-A2: feed at most ONE 512-tok chunk of the oldest prefilling request so decoding never freezes
                 prefilling = [r for r in active if r["state"] in ("prefill_init", "prefill")]
+                prefill_s = 0.0
                 if prefilling:
+                    t_pre = time.perf_counter()
                     pr = prefilling[0]
                     try:
                         sr = self.call(op="select_slot", slot=pr["slot"])
@@ -1611,132 +1625,17 @@ class Engine:
                         pr["q"].put(("err", ex))
                         self._mb_retire(pr)
                         continue
-                # 3. Run ONE decode round for all ready decoding requests
+                    prefill_s = time.perf_counter() - t_pre
+                # 3. Give ready decoders a fair time slice after any prefill chunk
                 with self._mb_cond:
                     decoding = [r for r in self._mb_reqs.values() if r["state"] == "decode" and not r["cancel"]]
-                if len(decoding) >= 2:
-                    # F4 + M-A1 + M-A5 (K=0 real tokens) + M-A6 (in-place state)
-                    slots = [r["slot"] for r in decoding]
-                    ids = [r["cur"] for r in decoding]
-                    samp = [dict(r["sampling"], reset_seen=(r["emitted"] == 0)) for r in decoding]
-                    # Opt-in speculative multi-slot verify (HX_BATCH_SPEC=1) using zero-cost suffix lookup
-                    use_bspec = (
-                        os.environ.get("HX_BATCH_SPEC", "0") == "1"
-                        and 2 <= len(decoding) <= 4
-                        and all((r["limit"] - r["emitted"]) >= 2 for r in decoding)
-                    )
-                    drafts = None
-                    if use_bspec:
-                        def _suffix_drafts(hist, cur_tok, max_k=3):
-                            n = len(hist)
-                            if n < 4:
-                                return []
-                            start = max(0, n - 4096)
-                            for klen in (4, 3, 2):
-                                if n < klen:
-                                    continue
-                                pat = hist[n - klen + 1:] + [cur_tok]
-                                for i in range(n - klen - 1, start - 1, -1):
-                                    if hist[i:i + klen] == pat and (i + klen) < n:
-                                        return hist[i + klen:min(n, i + klen + max_k)]
-                            return []
-                        max_k_env = max(1, min(3, int(os.environ.get("HX_BATCH_SPEC_MAXK", "3"))))
-                        dlists = [_suffix_drafts(r.get("history", []), r["cur"], max_k_env) for r in decoding]
-                        # MS5: use K=2..3 on B=2 when both slots have strong multi-token suffix matches.
-                        use_k = 0
-                        if len(decoding) == 2 and all((r["limit"] - r["emitted"]) >= 4 for r in decoding):
-                            mk = min(len(dlists[0]), len(dlists[1]), max_k_env)
-                            if mk >= 2:
-                                use_k = mk
-                                drafts = [d[:use_k] for d in dlists]
-                        if use_k == 0:
-                            # Fallback to K=1 (>=1 match for B=2, >=2 matches for B=3..4).
-                            min_hits = 1 if len(decoding) == 2 else 2
-                            if sum(1 for d in dlists if len(d) >= 1) >= min_hits:
-                                drafts = [d[0] if len(d) >= 1 else r["cur"] for d, r in zip(dlists, decoding)]
-                    try:
-                        if drafts is not None and isinstance(drafts[0], list):
-                            msg = self.call(op="decode_batch_spec_k", slots=slots, ids=ids, drafts=drafts, sampling=samp)
-                            if not msg.get("ok"):
-                                raise RuntimeError(f"decode_batch_spec_k failed: {msg}")
-                            for r, tseq in zip(decoding, msg["toks"]):
-                                r["began"] = False
-                                h = r.get("history")
-                                for tok in tseq:
-                                    if h is not None:
-                                        h.append(r["cur"])
-                                    r["emitted"] += 1
-                                    r["cur"] = tok
-                                    stop = (tok in self.eos) or (r["emitted"] >= r["limit"])
-                                    r["q"].put(("tok", tok))
-                                    if stop:
-                                        self._mb_retire(r)
-                                        break
-                        elif drafts is not None:
-                            msg = self.call(op="decode_batch_spec", slots=slots, ids=ids, drafts=drafts, sampling=samp)
-                            if not msg.get("ok"):
-                                raise RuntimeError(f"decode_batch_spec failed: {msg}")
-                            for r, tseq in zip(decoding, msg["toks"]):
-                                r["began"] = False
-                                h = r.get("history")
-                                for tok in tseq:
-                                    if h is not None:
-                                        h.append(r["cur"])
-                                    r["emitted"] += 1
-                                    r["cur"] = tok
-                                    stop = (tok in self.eos) or (r["emitted"] >= r["limit"])
-                                    r["q"].put(("tok", tok))
-                                    if stop:
-                                        self._mb_retire(r)
-                                        break
-                        else:
-                            msg = self.call(op="decode_batch", slots=slots, ids=ids, sampling=samp)
-                            if not msg.get("ok"):
-                                raise RuntimeError(f"decode_batch failed: {msg}")
-                            for r, tok in zip(decoding, msg["toks"]):
-                                h = r.get("history")
-                                if h is not None:
-                                    h.append(r["cur"])
-                                r["emitted"] += 1
-                                r["cur"] = tok
-                                r["began"] = False
-                                stop = (tok in self.eos) or (r["emitted"] >= r["limit"])
-                                r["q"].put(("tok", tok))
-                                if stop:
-                                    self._mb_retire(r)
-                    except Exception as ex:
-                        for r in decoding:
-                            r["q"].put(("err", ex))
-                            self._mb_retire(r)
-                elif len(decoding) == 1 and not prefilling:
-                    # M-A5 + Tarea #6: single active agent -> use next_spec when spec_k > 0!
-                    r = decoding[0]
-                    try:
-                        self.call(op="select_slot", slot=r["slot"])
-                        if not r.get("began"):
-                            self.call(op="feed", ids=[r["cur"]])
-                            self.call(op="begin", stop=list(self.eos), **r["sampling"])
-                            r["began"] = True
-                        if self.spec_k > 0 and (r["limit"] - r["emitted"]) >= 2:
-                            msg = self.call(op="next_spec", max=r["limit"] - r["emitted"])
-                            for tok, c in zip(msg["toks"], msg["consumed"]):
-                                r["emitted"] += 1
-                                r["cur"] = tok
-                                r["q"].put(("tok", tok))
-                                if (not c) or (tok in self.eos) or (r["emitted"] >= r["limit"]):
-                                    self._mb_retire(r)
-                                    break
-                        else:
-                            msg = self.call(op="next")
-                            tok = msg["tok"]
-                            r["emitted"] += 1
-                            r["cur"] = tok
-                            r["q"].put(("tok", tok))
-                            if (not msg["consumed"]) or (tok in self.eos) or (r["emitted"] >= r["limit"]):
-                                self._mb_retire(r)
-                    except Exception as ex:
-                        r["q"].put(("err", ex))
-                        self._mb_retire(r)
+                if decoding:
+                    if prefilling:
+                        # Prefill chunk just ran; give decoders a proportional time slice
+                        # instead of one round per chunk (which starved them to ~5 tok/s).
+                        self._mb_decode_burst(decoding, MB_DECODE_RATIO * max(prefill_s, 0.0))
+                    else:
+                        self._mb_decode_once(decoding)
                 with self._mb_cond:
                     pending = [r for r in self._mb_reqs.values() if not r["cancel"]]
                 if not pending:
@@ -1744,6 +1643,148 @@ class Engine:
                     # reuse; short-only batches still release idle slot slabs.
                     if not (MB_KEEP_SLOTS and self._mb_slot_cache):
                         self.call(op="release_idle_slots")
+
+    def _mb_decode_once(self, decoding):
+        """Run one decode round for ready multi-batch requests (batch or single)."""
+        if len(decoding) >= 2:
+            # F4 + M-A1 + M-A5 (K=0 real tokens) + M-A6 (in-place state)
+            slots = [r["slot"] for r in decoding]
+            ids = [r["cur"] for r in decoding]
+            samp = [dict(r["sampling"], reset_seen=(r["emitted"] == 0)) for r in decoding]
+            # Opt-in speculative multi-slot verify (HX_BATCH_SPEC=1) using zero-cost suffix lookup
+            use_bspec = (
+                os.environ.get("HX_BATCH_SPEC", "0") == "1"
+                and 2 <= len(decoding) <= 4
+                and all((r["limit"] - r["emitted"]) >= 2 for r in decoding)
+            )
+            drafts = None
+            if use_bspec:
+                def _suffix_drafts(hist, cur_tok, max_k=3):
+                    n = len(hist)
+                    if n < 4:
+                        return []
+                    start = max(0, n - 4096)
+                    for klen in (4, 3, 2):
+                        if n < klen:
+                            continue
+                        pat = hist[n - klen + 1:] + [cur_tok]
+                        for i in range(n - klen - 1, start - 1, -1):
+                            if hist[i:i + klen] == pat and (i + klen) < n:
+                                return hist[i + klen:min(n, i + klen + max_k)]
+                    return []
+                max_k_env = max(1, min(3, int(os.environ.get("HX_BATCH_SPEC_MAXK", "3"))))
+                dlists = [_suffix_drafts(r.get("history", []), r["cur"], max_k_env) for r in decoding]
+                # MS5: use K=2..3 on B=2 when both slots have strong multi-token suffix matches.
+                use_k = 0
+                if len(decoding) == 2 and all((r["limit"] - r["emitted"]) >= 4 for r in decoding):
+                    mk = min(len(dlists[0]), len(dlists[1]), max_k_env)
+                    if mk >= 2:
+                        use_k = mk
+                        drafts = [d[:use_k] for d in dlists]
+                if use_k == 0:
+                    # Fallback to K=1 (>=1 match for B=2, >=2 matches for B=3..4).
+                    min_hits = 1 if len(decoding) == 2 else 2
+                    if sum(1 for d in dlists if len(d) >= 1) >= min_hits:
+                        drafts = [d[0] if len(d) >= 1 else r["cur"] for d, r in zip(dlists, decoding)]
+            try:
+                if drafts is not None and isinstance(drafts[0], list):
+                    msg = self.call(op="decode_batch_spec_k", slots=slots, ids=ids, drafts=drafts, sampling=samp)
+                    if not msg.get("ok"):
+                        raise RuntimeError(f"decode_batch_spec_k failed: {msg}")
+                    for r, tseq in zip(decoding, msg["toks"]):
+                        r["began"] = False
+                        h = r.get("history")
+                        for tok in tseq:
+                            if h is not None:
+                                h.append(r["cur"])
+                            r["emitted"] += 1
+                            r["cur"] = tok
+                            stop = (tok in self.eos) or (r["emitted"] >= r["limit"])
+                            r["q"].put(("tok", tok))
+                            if stop:
+                                self._mb_retire(r)
+                                break
+                elif drafts is not None:
+                    msg = self.call(op="decode_batch_spec", slots=slots, ids=ids, drafts=drafts, sampling=samp)
+                    if not msg.get("ok"):
+                        raise RuntimeError(f"decode_batch_spec failed: {msg}")
+                    for r, tseq in zip(decoding, msg["toks"]):
+                        r["began"] = False
+                        h = r.get("history")
+                        for tok in tseq:
+                            if h is not None:
+                                h.append(r["cur"])
+                            r["emitted"] += 1
+                            r["cur"] = tok
+                            stop = (tok in self.eos) or (r["emitted"] >= r["limit"])
+                            r["q"].put(("tok", tok))
+                            if stop:
+                                self._mb_retire(r)
+                                break
+                else:
+                    msg = self.call(op="decode_batch", slots=slots, ids=ids, sampling=samp)
+                    if not msg.get("ok"):
+                        raise RuntimeError(f"decode_batch failed: {msg}")
+                    for r, tok in zip(decoding, msg["toks"]):
+                        h = r.get("history")
+                        if h is not None:
+                            h.append(r["cur"])
+                        r["emitted"] += 1
+                        r["cur"] = tok
+                        r["began"] = False
+                        stop = (tok in self.eos) or (r["emitted"] >= r["limit"])
+                        r["q"].put(("tok", tok))
+                        if stop:
+                            self._mb_retire(r)
+            except Exception as ex:
+                for r in decoding:
+                    r["q"].put(("err", ex))
+                    self._mb_retire(r)
+        elif len(decoding) == 1:
+            # M-A5 + Tarea #6: single active agent -> use next_spec when spec_k > 0!
+            r = decoding[0]
+            try:
+                self.call(op="select_slot", slot=r["slot"])
+                if not r.get("began"):
+                    self.call(op="feed", ids=[r["cur"]])
+                    self.call(op="begin", stop=list(self.eos), **r["sampling"])
+                    r["began"] = True
+                if self.spec_k > 0 and (r["limit"] - r["emitted"]) >= 2:
+                    msg = self.call(op="next_spec", max=r["limit"] - r["emitted"])
+                    for tok, c in zip(msg["toks"], msg["consumed"]):
+                        r["emitted"] += 1
+                        r["cur"] = tok
+                        r["q"].put(("tok", tok))
+                        if (not c) or (tok in self.eos) or (r["emitted"] >= r["limit"]):
+                            self._mb_retire(r)
+                            break
+                else:
+                    msg = self.call(op="next")
+                    tok = msg["tok"]
+                    r["emitted"] += 1
+                    r["cur"] = tok
+                    r["q"].put(("tok", tok))
+                    if (not msg["consumed"]) or (tok in self.eos) or (r["emitted"] >= r["limit"]):
+                        self._mb_retire(r)
+            except Exception as ex:
+                r["q"].put(("err", ex))
+                self._mb_retire(r)
+
+    def _mb_decode_burst(self, decoding, budget_s):
+        """Run decode rounds until budget_s of decode time (or max rounds) is spent."""
+        decode_s = 0.0
+        rounds = 0
+        while decoding and rounds < MB_DECODE_MAX_ROUNDS:
+            t0 = time.perf_counter()
+            self._mb_decode_once(decoding)
+            decode_s += max(0.0, time.perf_counter() - t0)
+            rounds += 1
+            with self._mb_cond:
+                decoding = [r for r in self._mb_reqs.values()
+                            if r["state"] == "decode" and not r["cancel"]]
+            if budget_s <= 0.0 or decode_s >= budget_s:
+                break
+        return rounds
 
     def _mb_retire(self, req):
         with self._mb_cond:
