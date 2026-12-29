@@ -20,7 +20,8 @@ def tokenizer_path():
             return p
     raise SystemExit('ctx_http.py: tokenizer.json not found; set MODEL_DIR or TOKENIZER')
 tk = Tokenizer.from_file(str(tokenizer_path()))
-source = tk.encode('\n\n'.join(f.read_text(errors='ignore') for f in sorted((Path.home() / 'ctx-corpus').glob('*.txt')))).ids
+corpus_dir = Path(os.environ.get('EVAL_CORPUS', str(Path.home() / 'corpus')))
+source = tk.encode('\n\n'.join(f.read_text(errors='ignore') for f in sorted(corpus_dir.glob('*.txt')))).ids
 for size in sizes:
     text = tk.decode(source[:size]) + '\n\nEn una frase, resume de qué trata el texto anterior.'
     body = dict(model='qwen4', messages=[dict(role='user', content=text)], max_tokens=gen, temperature=0,

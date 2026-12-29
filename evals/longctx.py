@@ -23,7 +23,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-DEFAULT_CORPUS = Path.home() / "ctx-corpus"
+DEFAULT_CORPUS = Path(os.environ.get("EVAL_CORPUS", str(Path.home() / "corpus")))
 DEFAULT_TOKENIZER = Path("models/qwen4/tokenizer.json")
 CONTROL_TOKENS = (
     "<|im_start|>", "<|im_end|>", "<|endoftext|>", "<|vision_start|>",

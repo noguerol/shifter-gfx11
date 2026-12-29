@@ -25,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import longctx as lc
+from sanitize import public_artifact_path, public_corpus_path, public_tokenizer_path, public_url
 
 
 def make_codes(rng: random.Random, n: int) -> list[str]:
@@ -167,11 +168,11 @@ def main() -> int:
         "label": a.label,
         "task": "long_context_needle_matrix",
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-        "server_url": a.url,
+        "server_url": public_url(a.url),
         "model": model,
         "seed": a.seed,
-        "tokenizer": str(a.tokenizer),
-        "corpus": str(a.corpus),
+        "tokenizer": public_tokenizer_path(a.tokenizer),
+        "corpus": public_corpus_path(a.corpus),
         "corpus_files": corpus_meta,
         "corpus_tokens": len(source),
         "contexts": contexts,
@@ -186,7 +187,7 @@ def main() -> int:
         "malformed_requests": sum(1 for r in rows if r["malformed"]),
         "truncated_requests": sum(1 for r in rows if (r["hygiene"] or {}).get("truncated")),
         "rows": rows,
-        "raw_path": a.out or None,
+        "raw_path": public_artifact_path(a.out),
         "elapsed_s": round(time.perf_counter() - t_start, 1),
     }
     print(json.dumps(summary, ensure_ascii=False))

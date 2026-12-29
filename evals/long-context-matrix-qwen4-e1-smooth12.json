@@ -5,8 +5,8 @@
   "server_url": "http://127.0.0.1:8081/v1",
   "model": "qwen4",
   "seed": 1234,
-  "tokenizer": "models/qwen4/tokenizer.json",
-  "corpus": "ctx-corpus",
+  "tokenizer": "model/tokenizer.json",
+  "corpus": "corpus",
   "corpus_files": [
     {
       "path": "11.txt",

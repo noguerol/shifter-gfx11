@@ -61,7 +61,7 @@ hf download off-engineering/Qwen4-35B-A3B-shifter-gfx11 \
 
 # External SSD Engram (~21.76 GB; required for full quality)
 hf download ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF \
-  ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf --local-dir /path/to/qwen4-ista
+  ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf --local-dir /path/to/qwen4-engram
 ```
 
 ```sh
@@ -77,7 +77,7 @@ export HX_HEAD_CASCADE=0        # must stay 0: =1 corrupts paths/XML
 
 .venv/bin/python serve.py \
   --model "$MODEL" \
-  --engram /path/to/qwen4-ista/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf \
+  --engram /path/to/qwen4-engram/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf \
   --mmproj "$MODEL/mmproj-Qwen4-35B-A3B-BF16.gguf" \
   --capacity 262144 --engine-chunk 2048 --spec-k 4 --mtp-vocab 65536 --no-thinking \
   --cache-dir /path/to/kv-cache --session-slots 4 \
@@ -104,7 +104,7 @@ docker run --rm --init -p 8000:8000 --device /dev/dri \
 
 ### Unreleased — 2026-12-28
 
-- **HF cleanup:** legacy 3.0/2.5 bpw checkpoint removed; `q2pro-2bpw/` is the only published checkpoint. READMEs simplified and metrics/parameters re-verified against `config.json`/`quantization_config.json`/Sombra.
+- **HF cleanup:** legacy 3.0/2.5 bpw checkpoint removed; `q2pro-2bpw/` is the only published checkpoint. READMEs simplified and metrics/parameters re-verified against `config.json`/`quantization_config.json`/the reference profile.
 - **Runtime (opt-in):** `QWEN4_QSA_WINDOW=1` bit-exact selector (130K +1.7 %); LUT2-G32 prefill expansion (`ENGINE_DENSE_SQ=2` + `HX_LUT2_PACK`); BF16→EXL3 pipeline and QAT tooling.
 - **Benchmarks (2026-12-28, 35 W):** single-slot **64.6 / 55.3 / 104.5 tok/s**; prefill **975 / 1,062 / 1,061 tok/s**; multi-slot **63.7 / 79.6 / 90.2 tok/s**; speculative **101.9 / 108.3 / 110.9 tok/s**. Raw JSONL under `evals/speed-*20261228.jsonl`; tests **134 OK (1 skipped)**.
 

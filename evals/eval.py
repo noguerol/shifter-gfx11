@@ -21,6 +21,9 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sanitize import public_artifact_path, public_url
+
 ap = argparse.ArgumentParser()
 ap.add_argument("label")
 ap.add_argument("url", nargs="?", default="http://127.0.0.1:18091/v1")
@@ -201,7 +204,7 @@ if raw_f:
 res = dict(
     label=a.label,
     timestamp_utc=datetime.now(timezone.utc).isoformat(),
-    server_url=a.url,
+    server_url=public_url(a.url),
     model=served_model,
     seed=a.seed,
     dataset_files=datasets_meta,
@@ -232,7 +235,7 @@ res = dict(
     combined_n=mmlu_n + gsm_n,
     combined=(hits + hits_g) / (mmlu_n + gsm_n) if (mmlu_n + gsm_n) else 0,
     combined_ci95=wilson(hits + hits_g, mmlu_n + gsm_n),
-    raw_path=a.out or None,
+    raw_path=public_artifact_path(a.out),
     mmlu_by_subject={k: f"{v[0]}/{v[1]}" for k, v in sorted(per_subject.items())},
 )
 print(json.dumps(res, ensure_ascii=False))

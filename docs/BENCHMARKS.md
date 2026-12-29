@@ -88,7 +88,7 @@ bit-exact selector and off by default: selector microbenchmark 64K-pool row
 53–61 µs → 11–14 µs, 262K 191–355 µs → 31–147 µs; end-to-end HTTP A/B with
 identical outputs gives **32K 1,072 vs 1,069 tok/s** and **130K 1,015 vs 998 tok/s
 (+1.7 %)** (30.6 s vs 30.7 s; 128.1 s vs 130.3 s), no memory/quality change.
-This is the adopted safe opt-in in the Sombra profile; it is not the source
+This is the adopted safe opt-in in the reference profile; it is not the source
 of the ~1,300 tok/s sweep.
 
 ### Quality evaluation (small eval)

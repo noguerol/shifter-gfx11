@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -26,6 +27,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from sanitize import public_artifact_path, public_cmd, public_url, sanitize_text
 
 
 def main() -> int:
@@ -36,7 +39,7 @@ def main() -> int:
     ap.add_argument("--python", default=sys.executable, help="Python for long/format/session scripts")
     ap.add_argument("--quality-python", default=sys.executable, help="Python for quality eval scripts")
     ap.add_argument("--tokenizer", default="models/qwen4/tokenizer.json")
-    ap.add_argument("--corpus", default=str(Path.home() / "ctx-corpus"))
+    ap.add_argument("--corpus", default=os.environ.get("EVAL_CORPUS", str(Path.home() / "corpus")))
     ap.add_argument("--contexts", default="32768,65536,98304,130000")
     ap.add_argument("--formats-context", type=int, default=16384)
     ap.add_argument("--formats-depths", default="0,25,50,75,100")
@@ -52,7 +55,7 @@ def main() -> int:
     label = a.label
     manifest = {
         "label": label,
-        "url": a.url,
+        "url": public_url(a.url),
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "runs": {},
     }
@@ -66,12 +69,12 @@ def main() -> int:
             dt = round(time.perf_counter() - t0, 1)
             summary_path.write_text(proc.stdout, encoding="utf-8")
             rec = {
-                "cmd": [str(x) for x in cmd],
+                "cmd": public_cmd(cmd, url=a.url),
                 "returncode": proc.returncode,
                 "elapsed_s": dt,
-                "summary": str(summary_path),
-                "raw": str(raw_path),
-                "stderr_tail": proc.stderr[-1500:],
+                "summary": public_artifact_path(summary_path),
+                "raw": public_artifact_path(raw_path),
+                "stderr_tail": sanitize_text(proc.stderr[-1500:]),
                 "ok": proc.returncode == 0,
             }
             if proc.returncode != 0:
@@ -82,8 +85,9 @@ def main() -> int:
         except Exception as exc:
             dt = round(time.perf_counter() - t0, 1)
             failures.append(name)
-            rec = {"cmd": [str(x) for x in cmd], "error": f"{type(exc).__name__}: {exc}",
-                   "elapsed_s": dt, "summary": str(summary_path), "raw": str(raw_path), "ok": False}
+            rec = {"cmd": public_cmd(cmd, url=a.url), "error": f"{type(exc).__name__}: {exc}",
+                   "elapsed_s": dt, "summary": public_artifact_path(summary_path),
+                   "raw": public_artifact_path(raw_path), "ok": False}
             manifest["runs"][name] = rec
             print(f"[suite] {name}: ERROR {exc}", file=sys.stderr, flush=True)
             return rec

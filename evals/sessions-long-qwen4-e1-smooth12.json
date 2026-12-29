@@ -7,8 +7,8 @@
   "seed": 1234,
   "target": 32768,
   "filler_turns": 6,
-  "tokenizer": "models/qwen4/tokenizer.json",
-  "corpus": "ctx-corpus",
+  "tokenizer": "model/tokenizer.json",
+  "corpus": "corpus",
   "corpus_files": [
     {
       "path": "11.txt",

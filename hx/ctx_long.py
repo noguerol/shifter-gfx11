@@ -10,7 +10,7 @@ capacity, sizes = int(sys.argv[1]), [int(x) for x in sys.argv[2].split(',')]
 gen = int(sys.argv[3]) if len(sys.argv) > 3 else 32
 model = 'models/qwen4'
 books = [1342, 84, 2701, 1661, 98, 11, 5200, 74]  # Project Gutenberg plain-text UTF-8
-corpus_dir = Path.home() / 'ctx-corpus'
+corpus_dir = Path(os.environ.get('EVAL_CORPUS', str(Path.home() / 'corpus')))
 corpus_dir.mkdir(exist_ok=True)
 texts = []
 for b in books:

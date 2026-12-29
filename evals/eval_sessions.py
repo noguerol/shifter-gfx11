@@ -27,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import longctx as lc
+from sanitize import public_artifact_path, public_corpus_path, public_tokenizer_path, public_url
 
 FACTS = {
     "project": "ORCHID-7",
@@ -340,13 +341,13 @@ def main() -> int:
         "label": a.label,
         "task": "long_sessions",
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-        "server_url": a.url,
+        "server_url": public_url(a.url),
         "model": model,
         "seed": a.seed,
         "target": a.target,
         "filler_turns": a.filler_turns,
-        "tokenizer": str(a.tokenizer),
-        "corpus": str(a.corpus),
+        "tokenizer": public_tokenizer_path(a.tokenizer),
+        "corpus": public_corpus_path(a.corpus),
         "corpus_files": corpus_meta,
         "facts": FACTS,
         "final_prompt_tokens": context_prompt_tokens,
@@ -356,7 +357,7 @@ def main() -> int:
         "cache_isolation": cache_res,
         "concurrent_isolation": conc_res,
         "rows": rows,
-        "raw_path": a.out or None,
+        "raw_path": public_artifact_path(a.out),
         "elapsed_s": round(time.perf_counter() - t_start, 1),
     }
     print(json.dumps(summary, ensure_ascii=False))

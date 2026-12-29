@@ -52,7 +52,7 @@ The previous 3.0/2.5 bpw checkpoint (`qwen4-e1-smooth12`) has been removed from 
 ## Runtime notes
 
 - Sparse paged Q4 KV/QSA (`ENGINE_KV_Q4=1`, 7,040 B/token, 256K ≈ 1.72 GiB), QSA top-128 pool cap, INT4 HC up path, on-demand INT8 vision, block-shared prefix/session reuse, live heap/host guard, multi-slot continuous batching (max 4 active slots).
-- Optional `QWEN4_QSA_WINDOW=1` (windowed top-K selector, bit-exact selection): +1.7 % cold prefill at 130K with identical outputs and no memory/quality change; enabled in the Sombra profile.
+- Optional `QWEN4_QSA_WINDOW=1` (windowed top-K selector, bit-exact selection): +1.7 % cold prefill at 130K with identical outputs and no memory/quality change; enabled in the 32 GB profile.
 - Prefill tuning with `HX_PREFILL_TOPK=6`, `HX_QSA_TOPP=64` or `chunk=4096` was rejected after quality gates (MMLU/GSM regressions).
 
 ## Measured (HX 370 / 890M, 35 W, 32 GB; Q2-PRO + `mtp3-q2pro-ft`)
@@ -89,7 +89,7 @@ hf download off-engineering/Qwen4-35B-A3B-shifter-gfx11 \
   --include "q2pro-2bpw/*" --local-dir /path/to/qwen4-release
 
 hf download ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF \
-  ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf --local-dir /path/to/qwen4-ista
+  ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf --local-dir /path/to/qwen4-engram
 
 git clone https://github.com/noguerol/shifter-gfx11.git
 cd shifter-gfx11 && make -j$(nproc) && uv sync
@@ -105,14 +105,14 @@ export HX_PREFILL_CHUNK=512 HX_ENGINE_CHUNK=2048 HX_MEM_RESERVE_MIB=512 HX_HEAD_
 
 .venv/bin/python serve.py \
   --model "$MODEL" \
-  --engram /path/to/qwen4-ista/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf \
+  --engram /path/to/qwen4-engram/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf \
   --mmproj "$MODEL/mmproj-Qwen4-35B-A3B-BF16.gguf" \
   --capacity 262144 --engine-chunk 2048 --spec-k 4 --mtp-vocab 65536 --no-thinking \
   --cache-dir /path/to/kv-cache --session-slots 4 \
   --compaction bg_mask --report-effective-usage
 ```
 
-- **4×192K on 32 GB (Sombra profile):** `--capacity 196608` (each slot 192K) and `CTX=196608`; verified 4/4 slots at peak 18.81 GiB.
+- **4×192K on 32 GB (32 GB profile):** `--capacity 196608` (each slot 192K) and `CTX=196608`; verified 4/4 slots at peak 18.81 GiB.
 - **24 GB:** `--capacity 262144` + `HX_MEM_BUDGET_MIB=17920`; verified cap-sim **4×128K**, `1×256K`, `2×128K`, `1×128K`, `2×64K` (real 24 GB hardware pending).
 - **16 GB experimental:** `HX_MEM_BUDGET_MIB=12288 HX_ENGINE_CHUNK=512 HX_MULTI_BATCH=0`, `--engine-chunk 512 --capacity 8192 --session-slots 0`; cap-sim **1×8K** slot (real 16 GB hardware not validated).
 - Full runtime/quick-start/limits: [`README.md`](https://github.com/noguerol/shifter-gfx11#readme) · [`docs/SUPPORT.md`](https://github.com/noguerol/shifter-gfx11/blob/main/docs/SUPPORT.md).

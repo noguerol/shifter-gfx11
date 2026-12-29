@@ -34,6 +34,9 @@ grep -q 'HX_MEM_BUDGET_MIB' serve.py
 grep -q 'GET /debug/memory\|/debug/memory' serve.py
 grep -q 'LONG_FREE_SNAPSHOTS' serve.py
 
+echo "[check] public sanitization"
+$PY scripts/check_public_sanitization.py
+
 # Private workspace notes must never be tracked.
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   if git ls-files | grep -E '(^|/)(private/|\.private/)'; then

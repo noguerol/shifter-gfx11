@@ -19,6 +19,9 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sanitize import public_artifact_path, public_url
+
 ap = argparse.ArgumentParser()
 ap.add_argument("label")
 ap.add_argument("url", nargs="?", default="http://127.0.0.1:18091/v1")
@@ -274,7 +277,7 @@ def cat_stats(cat):
     return dict(n=n, correct=k, ok=(k / n) if n else 0)
 
 summary = dict(label=a.label,
-               timestamp_utc=datetime.now(timezone.utc).isoformat(), server_url=a.url, model=served_model,
+               timestamp_utc=datetime.now(timezone.utc).isoformat(), server_url=public_url(a.url), model=served_model,
                tool_calls=cat_stats("tool_calls"), json_schema=cat_stats("json_schema"),
                code_edit=cat_stats("code_edit"),
                total=cat_stats("tool_calls") | {"n": len(results),
@@ -283,5 +286,5 @@ summary = dict(label=a.label,
 summary["tool_calls"]["avg_s"] = round(sum(r["latency_s"] for r in results if r["category"] == "tool_calls") / max(1, summary["tool_calls"]["n"]), 3)
 summary["json_schema"]["avg_s"] = round(sum(r["latency_s"] for r in results if r["category"] == "json_schema") / max(1, summary["json_schema"]["n"]), 3)
 summary["code_edit"]["avg_s"] = round(sum(r["latency_s"] for r in results if r["category"] == "code_edit") / max(1, summary["code_edit"]["n"]), 3)
-summary["raw_path"] = a.out or None
+summary["raw_path"] = public_artifact_path(a.out)
 print(json.dumps(summary, ensure_ascii=False))

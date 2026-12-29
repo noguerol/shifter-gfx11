@@ -44,5 +44,5 @@
       "1x8k_chunk512_final_bytes": 12790170624
     }
   },
-  "notes": "Measured on Sombra; 24 GB and 16 GB profiles are cap-simulated, real hardware pending."
+  "notes": "Measured on the 32 GB reference machine; 24 GB and 16 GB profiles are cap-simulated, real hardware pending."
 }

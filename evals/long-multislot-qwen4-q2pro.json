@@ -1,6 +1,6 @@
 {
   "label": "qwen4-q2pro",
-  "hardware": "Sombra HX 370 / 890M, 32 GB, 35 W",
+  "hardware": "AMD Ryzen AI 9 HX 370 / Radeon 890M (gfx1150), 32 GB, 35 W",
   "date": "2026-12-24",
   "active_slot_cap": 4,
   "profiles": {
