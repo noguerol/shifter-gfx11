@@ -689,6 +689,27 @@ int serve_stdio(Model &m) {
                {"pos", m.position()}, {"drafted", drafted}, {"accepted", accepted},
                {"lookup", widened}, {"streak", streak}});
         streak = accepted == drafted ? streak + 1 : 0;
+      } else if (op == "take_pending") {
+        // Hand a request from the single-slot next_spec protocol to the
+        // multi-batch decode protocol. next_spec leaves the next sampled token
+        // in pendingTok (or, after a zero-draft step, in lastLogits_) without
+        // consuming it for batch decode; return it as an unconsumed token.
+        uint32_t tok = 0;
+        bool wasPending = false;
+        if (pendingTok) {
+          tok = *pendingTok;
+          pendingTok.reset();
+          wasPending = true;
+        } else {
+          const auto &logits = m.current_logits();
+          if (logits.empty()) {
+            reply({{"ok", false}, {"error", "take_pending before any feed"}});
+            continue;
+          }
+          tok = sample(logits, sp, rng, seen);
+          seen.insert(tok);
+        }
+        reply({{"ok", true}, {"tok", tok}, {"pending", wasPending}});
       } else {
         reply({{"error", "unknown op " + op}});
       }

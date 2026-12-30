@@ -1496,6 +1496,17 @@ class Engine:
                     self.call(op="release_idle_slots")
                     time.sleep(0.05)
                     continue
+                with self._mb_cond:
+                    prefilling = [r for r in active if r["state"] in ("prefill_init", "prefill")]
+                # A single-slot next_spec decoder keeps its pending sample and
+                # logits in engine globals; feed() for another slot resets them.
+                # Hand it over to the batch protocol before any prefill feed.
+                if prefilling:
+                    for r in active:
+                        if r["state"] == "decode" and r.get("single_proto"):
+                            self._mb_handoff_single_to_batch(r)
+                    active = [r for r in self._mb_reqs.values()
+                              if r["slot"] is not None and not r["cancel"]]
                 # Multi-batch uses the shared slot ids (0..3), including the
                 # default single-slot live slot. Its KV/GDN state is now no
                 # longer the single-slot live conversation: invalidate the
@@ -1507,7 +1518,6 @@ class Engine:
                 self.live_owner = "active"
                 self.fg_saved_tokens = None
                 # M-A2: feed at most ONE 512-tok chunk of the oldest prefilling request so decoding never freezes
-                prefilling = [r for r in active if r["state"] in ("prefill_init", "prefill")]
                 prefill_s = 0.0
                 if prefilling:
                     t_pre = time.perf_counter()
@@ -1644,13 +1654,85 @@ class Engine:
                     if not (MB_KEEP_SLOTS and self._mb_slot_cache):
                         self.call(op="release_idle_slots")
 
+    def _mb_decode_single(self, r):
+        """Decode one multi-batch request through the single-slot speculative path."""
+        try:
+            self.call(op="select_slot", slot=r["slot"])
+            if not r.get("began"):
+                self.call(op="feed", ids=[r["cur"]])
+                self.call(op="begin", stop=list(self.eos), **r["sampling"])
+                r["began"] = True
+            if self.spec_k > 0 and (r["limit"] - r["emitted"]) >= 2:
+                msg = self.call(op="next_spec", max=r["limit"] - r["emitted"])
+                for tok, c in zip(msg["toks"], msg["consumed"]):
+                    r["emitted"] += 1
+                    r["cur"] = tok
+                    r["q"].put(("tok", tok))
+                    if (not c) or (tok in self.eos) or (r["emitted"] >= r["limit"]):
+                        self._mb_retire(r)
+                        return
+            else:
+                msg = self.call(op="next")
+                tok = msg["tok"]
+                r["emitted"] += 1
+                r["cur"] = tok
+                r["q"].put(("tok", tok))
+                if (not msg["consumed"]) or (tok in self.eos) or (r["emitted"] >= r["limit"]):
+                    self._mb_retire(r)
+                    return
+            r["single_proto"] = True
+        except Exception as ex:
+            r["q"].put(("err", ex))
+            self._mb_retire(r)
+
+    def _mb_handoff_single_to_batch(self, r):
+        """Move a next_spec-decoded request back to the batch decode protocol.
+
+        next_spec consumes every emitted token and keeps the following sample in
+        the engine's pendingTok, while decode_batch expects r["cur"] to be an
+        unconsumed token. Extract that sample once so the batch path does not
+        re-feed the last emitted token and silently drop the pending one.
+        """
+        try:
+            msg = self.call(op="take_pending")
+            if not msg.get("ok"):
+                raise RuntimeError(f"take_pending failed: {msg}")
+            tok = msg["tok"]
+            r["emitted"] += 1
+            r["cur"] = tok
+            r["began"] = False
+            r["single_proto"] = False
+            r["mb_seen_reset"] = True
+            r["q"].put(("tok", tok))
+            if tok in self.eos or r["emitted"] >= r["limit"]:
+                self._mb_retire(r)
+        except Exception as ex:
+            r["q"].put(("err", ex))
+            self._mb_retire(r)
+
     def _mb_decode_once(self, decoding):
         """Run one decode round for ready multi-batch requests (batch or single)."""
         if len(decoding) >= 2:
+            # A request left in the single-slot protocol cannot be fed directly to
+            # decode_batch: hand its pending sample over as the unconsumed cur token.
+            kept = []
+            for r in decoding:
+                if r.get("single_proto"):
+                    self._mb_handoff_single_to_batch(r)
+                if r["id"] in self._mb_reqs and not r["cancel"]:
+                    kept.append(r)
+            decoding = kept
+            if len(decoding) <= 1:
+                if decoding:
+                    self._mb_decode_single(decoding[0])
+                return
             # F4 + M-A1 + M-A5 (K=0 real tokens) + M-A6 (in-place state)
             slots = [r["slot"] for r in decoding]
             ids = [r["cur"] for r in decoding]
-            samp = [dict(r["sampling"], reset_seen=(r["emitted"] == 0)) for r in decoding]
+            samp = []
+            for r in decoding:
+                reset_seen = (r["emitted"] == 0) or r.pop("mb_seen_reset", False)
+                samp.append(dict(r["sampling"], reset_seen=reset_seen))
             # Opt-in speculative multi-slot verify (HX_BATCH_SPEC=1) using zero-cost suffix lookup
             use_bspec = (
                 os.environ.get("HX_BATCH_SPEC", "0") == "1"
@@ -1741,34 +1823,8 @@ class Engine:
                     r["q"].put(("err", ex))
                     self._mb_retire(r)
         elif len(decoding) == 1:
-            # M-A5 + Tarea #6: single active agent -> use next_spec when spec_k > 0!
-            r = decoding[0]
-            try:
-                self.call(op="select_slot", slot=r["slot"])
-                if not r.get("began"):
-                    self.call(op="feed", ids=[r["cur"]])
-                    self.call(op="begin", stop=list(self.eos), **r["sampling"])
-                    r["began"] = True
-                if self.spec_k > 0 and (r["limit"] - r["emitted"]) >= 2:
-                    msg = self.call(op="next_spec", max=r["limit"] - r["emitted"])
-                    for tok, c in zip(msg["toks"], msg["consumed"]):
-                        r["emitted"] += 1
-                        r["cur"] = tok
-                        r["q"].put(("tok", tok))
-                        if (not c) or (tok in self.eos) or (r["emitted"] >= r["limit"]):
-                            self._mb_retire(r)
-                            break
-                else:
-                    msg = self.call(op="next")
-                    tok = msg["tok"]
-                    r["emitted"] += 1
-                    r["cur"] = tok
-                    r["q"].put(("tok", tok))
-                    if (not msg["consumed"]) or (tok in self.eos) or (r["emitted"] >= r["limit"]):
-                        self._mb_retire(r)
-            except Exception as ex:
-                r["q"].put(("err", ex))
-                self._mb_retire(r)
+            # M-A5 + Tarea #6: single active agent -> use next_spec when spec_k > 0.
+            self._mb_decode_single(decoding[0])
 
     def _mb_decode_burst(self, decoding, budget_s):
         """Run decode rounds until budget_s of decode time (or max rounds) is spent."""

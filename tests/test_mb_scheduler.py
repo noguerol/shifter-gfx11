@@ -32,6 +32,8 @@ class SchedulingLoopEngine:
     """Minimal Engine-shaped object running the real _mb_loop scheduler."""
     _mb_loop = serve.Engine._mb_loop
     _mb_decode_once = serve.Engine._mb_decode_once
+    _mb_decode_single = serve.Engine._mb_decode_single
+    _mb_handoff_single_to_batch = serve.Engine._mb_handoff_single_to_batch
     _mb_decode_burst = serve.Engine._mb_decode_burst
     _mb_retire = serve.Engine._mb_retire
 
@@ -58,6 +60,9 @@ class SchedulingLoopEngine:
         self.decode_calls = 0
         self.decode_before_prefill_done = False
         self.next_spec_calls = 0
+        self.take_pending_calls = 0
+        self.batch_ids = []
+        self.pending_tok = 700
         self.done_event = threading.Event()
 
     def ensure_active_live(self):
@@ -112,11 +117,17 @@ class SchedulingLoopEngine:
             if self.prefill_feeds < 4:
                 self.decode_before_prefill_done = True
             return {"toks": [200], "consumed": [True], "accepted": 1, "drafted": 1, "pos": 1}
+        if op == "take_pending":
+            self.take_pending_calls += 1
+            tok = self.pending_tok
+            self.pending_tok += 1
+            return {"ok": True, "tok": tok, "pending": True}
         if op == "next":
             self.decode_calls += 1
             return {"tok": 200, "consumed": True}
         if op == "decode_batch":
             self.decode_calls += 1
+            self.batch_ids = list(kw.get("ids", []))
             return {"ok": True, "toks": [200 + i for i in range(len(kw.get("slots", [])))]}
         if op == "decode_batch_spec":
             self.decode_calls += 1
@@ -221,6 +232,56 @@ class MBSchedulerTest(unittest.TestCase):
         self.assertTrue(all(g >= 4 for g in got), got)
         self.assertGreaterEqual(e.decode_calls, 4)
 
+
+
+    def test_single_to_batch_handoff_emits_pending_token_as_unconsumed_cur(self):
+        # next_spec consumes every emitted token and parks the next sample in
+        # pendingTok. decode_batch expects cur to be unconsumed, so the handoff
+        # must pull pendingTok out instead of re-feeding the previous token.
+        e = SchedulingLoopEngine()
+        e._mb_reqs = {
+            1: {"id": 1, "slot": 0, "state": "decode", "cur": 200, "limit": 10,
+                "emitted": 1, "sampling": {}, "q": queue.Queue(), "cancel": False,
+                "began": True, "single_proto": True},
+            2: {"id": 2, "slot": 1, "state": "decode", "cur": 5, "limit": 10,
+                "emitted": 0, "sampling": {}, "q": queue.Queue(), "cancel": False,
+                "began": False},
+        }
+        with mock.patch.dict(os.environ, {"HX_BATCH_SPEC": "0"}):
+            e._mb_decode_once(list(e._mb_reqs.values()))
+        self.assertEqual(e.take_pending_calls, 1)
+        self.assertEqual(e.batch_ids, [700, 5])
+        r1 = e._mb_reqs[1]
+        self.assertEqual((r1["emitted"], r1["cur"]), (3, 200))
+        self.assertFalse(r1["single_proto"])
+        self.assertFalse(r1["began"])
+        self.assertEqual(r1["q"].get_nowait(), ("tok", 700))
+        self.assertEqual(r1["q"].get_nowait(), ("tok", 200))
+        self.assertEqual(e._mb_reqs[2]["q"].get_nowait(), ("tok", 201))
+        self.assertEqual(e._mb_reqs[2]["emitted"], 1)
+
+    def test_handoff_stop_token_retires_before_batch(self):
+        e = SchedulingLoopEngine()
+        e.eos = {700}
+        q1, q2 = queue.Queue(), queue.Queue()
+        e._mb_reqs = {
+            1: {"id": 1, "slot": 0, "state": "decode", "cur": 200, "limit": 10,
+                "emitted": 1, "sampling": {}, "q": q1, "cancel": False,
+                "began": True, "single_proto": True},
+            2: {"id": 2, "slot": 1, "state": "decode", "cur": 5, "limit": 10,
+                "emitted": 0, "sampling": {}, "q": q2, "cancel": False,
+                "began": False},
+        }
+        with mock.patch.dict(os.environ, {"HX_BATCH_SPEC": "0"}):
+            e._mb_decode_once(list(e._mb_reqs.values()))
+        self.assertNotIn(1, e._mb_reqs)
+        self.assertEqual(q1.get_nowait(), ("tok", 700))
+        self.assertEqual(q1.get_nowait(), ("done", None))
+        # Only one live decoder remains: it must use the safe batch->single path,
+        # never decode_batch with a single slot.
+        self.assertEqual(e.batch_ids, [])
+        self.assertEqual(e.next_spec_calls, 1)
+        self.assertEqual(q2.get_nowait(), ("tok", 200))
 
 if __name__ == "__main__":
     unittest.main()
