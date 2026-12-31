@@ -86,6 +86,7 @@ MEM_RESERVE_MIB = int(os.environ.get("HX_MEM_RESERVE_MIB", "512"))
 MEM_BUDGET_MIB = int(os.environ.get("HX_MEM_BUDGET_MIB", "0"))
 LONG_FREE_SNAPSHOTS = os.environ.get("HX_LONG_FREE_SNAPSHOTS", "1") != "0"
 MULTI_BATCH_LONG = os.environ.get("HX_MULTI_BATCH_LONG", "1") != "0"
+MB_SHORT_WITH_LONG = os.environ.get("HX_MB_SHORT_WITH_LONG", "0") == "1"
 LONG_KEEP_CHECKPOINTS = os.environ.get("HX_LONG_KEEP_CHECKPOINTS", "0") == "1"
 LONG_MEMORY_GUARD = os.environ.get("HX_LONG_MEMORY_GUARD", "1") != "0"
 ACTIVE_SYS_SLOT = PIN_SLOTS + 0
@@ -154,6 +155,27 @@ def _engine_memory_ok(e, tokens, reason=""):
     cost_fn = getattr(e, "_snapshot_cost", None)
     cost = cost_fn(tokens) if cost_fn is not None else 0
     return fn(cost, reason)
+
+
+def _mb_can_admit_short(req, active, avail):
+    """Check a non-long candidate after the scheduler has found a free slot."""
+    if avail is not None and avail < MB_MIN_FREE_MIB:
+        return False
+    long_active = any(max(len(r["prompt"]), int(r.get("pos", 0))) > MB_LONG_PROMPT_TOKENS
+                      for r in active)
+    if not long_active:
+        reserve = sum(_mb_reserved_tokens(r) for r in active) + _mb_reserved_tokens(req)
+        return reserve <= MB_MAX_ACTIVE_TOKENS
+
+    if not (MB_SHORT_WITH_LONG and MULTI_BATCH_LONG and len(active) == 1
+            and len(req["prompt"]) <= 8192 and req["limit"] <= 4096
+            and avail is not None and avail >= 4096):
+        return False
+    # pos can stop advancing at the end of prefill. Count the entire output
+    # allowance, including tokens already decoded, for this exception only.
+    budget = sum(max(len(r["prompt"]), int(r.get("pos", 0))) + int(r["limit"])
+                 for r in (active[0], req))
+    return budget <= min(MB_MAX_ACTIVE_TOKENS, 100000)
 
 
 @contextlib.contextmanager
@@ -1476,12 +1498,7 @@ class Engine:
                             # in prefill_init. When disabled, serialize as before.
                             can_start = True if MULTI_BATCH_LONG else not active_now
                         elif can_start:
-                            long_active = any(max(len(r["prompt"]), int(r.get("pos", 0))) > MB_LONG_PROMPT_TOKENS
-                                              for r in active_now)
-                            reserve = sum(_mb_reserved_tokens(r) for r in active_now) + _mb_reserved_tokens(req)
-                            avail = _mem_available_mib()
-                            can_start = (not long_active and reserve <= MB_MAX_ACTIVE_TOKENS
-                                         and (avail is None or avail >= MB_MIN_FREE_MIB))
+                            can_start = _mb_can_admit_short(req, active_now, _mem_available_mib())
                         if can_start:
                             req["slot"] = self._mb_choose_free_slot(req["prompt"])
                             req["state"] = "prefill_init"

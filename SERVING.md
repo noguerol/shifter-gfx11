@@ -135,6 +135,21 @@ Client notes:
 
 ---
 
+## Short requests alongside a long context
+
+By default, queued short prompts wait for active long contexts to finish.
+With `HX_MB_SHORT_WITH_LONG=1` and `HX_MULTI_BATCH_LONG=1`, a free slot
+can take a short request while exactly one long request is active.
+
+- The new prompt must be at most 8192 tokens and its output limit at most 4096.
+- Available host memory must be known and at least 4096 MiB.
+- Together the requests must fit in 100000 tokens including **full** output
+  limits. Stricter `HX_MB_MIN_FREE_MIB` and `HX_MB_MAX_ACTIVE_TOKENS` still apply.
+
+These are admission limits, not a reservation of GPU memory. Existing memory
+checks still apply. Admission happens between scheduler steps, so a running
+feed can still delay a new request. Admission of incoming long prompts is unchanged.
+
 ## Streaming errors and worker recovery
 
 - `POST /v1/chat/completions` with `"stream": true` commits the `200` chunked SSE response before prompt prefill. If the request fails after that point, the stream carries a single error event and a terminating zero-length chunk instead of a second HTTP status line:

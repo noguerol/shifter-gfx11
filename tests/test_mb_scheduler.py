@@ -283,5 +283,61 @@ class MBSchedulerTest(unittest.TestCase):
         self.assertEqual(e.next_spec_calls, 1)
         self.assertEqual(q2.get_nowait(), ("tok", 200))
 
+
+@mock.patch.multiple(serve, MB_SHORT_WITH_LONG=True, MULTI_BATCH_LONG=True,
+                     MB_MAX_ACTIVE_TOKENS=150000, MB_LONG_PROMPT_TOKENS=32768,
+                     MB_MIN_FREE_MIB=1536)
+class ShortAdmissionTests(unittest.TestCase):
+    def setUp(self):
+        self.short = dict(prompt=range(8192), limit=4096)
+        self.long = dict(prompt=range(80000), limit=7712)
+
+    def test_exact_budget_and_full_output_accounting(self):
+        check = serve._mb_can_admit_short
+        self.assertTrue(check(self.short, [self.long], 4096))
+        self.long.update(limit=7713, emitted=7700)
+        self.assertFalse(check(self.short, [self.long], 4096))
+        self.long.update(limit=7712, pos=80001)
+        self.assertFalse(check(self.short, [self.long], 4096))
+
+    def test_mixed_limits(self):
+        check = serve._mb_can_admit_short
+        self.long["limit"] = 1
+        for avail in (None, 4095):
+            self.assertFalse(check(self.short, [self.long], avail))
+        for change in (dict(prompt=range(8193)), dict(limit=4097)):
+            self.assertFalse(check(dict(self.short, **change), [self.long], 4096))
+        extra = dict(prompt=range(10), limit=10)
+        self.assertFalse(check(self.short, [self.long, extra], 4096))
+
+    def test_configuration(self):
+        for key, value in (("MB_SHORT_WITH_LONG", False), ("MULTI_BATCH_LONG", False),
+                           ("MB_MAX_ACTIVE_TOKENS", 99999), ("MB_MIN_FREE_MIB", 4097)):
+            with self.subTest(key=key), mock.patch.object(serve, key, value):
+                self.assertFalse(serve._mb_can_admit_short(self.short, [self.long], 4096))
+
+    def test_short_only_keeps_existing_policy(self):
+        check = serve._mb_can_admit_short
+        self.assertTrue(check(self.short, [self.short], None))
+        self.assertTrue(check(self.short, [], 1536))
+        self.assertFalse(check(self.short, [], 1535))
+        with mock.patch.object(serve, "MB_MAX_ACTIVE_TOKENS", 12287):
+            self.assertFalse(check(self.short, [], None))
+
+    def test_scheduler_admits_only_one_short_request(self):
+        e = SchedulingLoopEngine()
+        e._mb_free = [1, 2]
+        e._mb_reqs = {1: dict(self.long, slot=0, cancel=False),
+                      2: dict(self.short, slot=None, cancel=False),
+                      3: dict(prompt=range(8), limit=8, slot=None, cancel=False)}
+        e._mb_reqs[1]["limit"] = 1
+        e.ensure_active_live = mock.Mock(side_effect=StopIteration)
+        with mock.patch.object(serve, "_mem_available_mib", return_value=4096):
+            with self.assertRaises(StopIteration):
+                e._mb_loop()
+        self.assertEqual(e._mb_reqs[2]["slot"], 1)
+        self.assertIsNone(e._mb_reqs[3]["slot"])
+
+
 if __name__ == "__main__":
     unittest.main()
