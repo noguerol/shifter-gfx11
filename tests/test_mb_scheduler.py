@@ -143,6 +143,55 @@ class SchedulingLoopEngine:
 
 
 class MBSchedulerTest(unittest.TestCase):
+    def test_short_prefill_remaining_work_and_fairness(self):
+        first = {"prompt": range(1000), "pos": 900}
+        second = {"prompt": range(100), "pos": 0}
+        with mock.patch.object(serve, "MB_SHORT_PREFILL", True):
+            self.assertIs(serve._mb_pick_prefill([first, second]), first)
+            second["pos"] = 1
+            for _ in range(8):
+                self.assertIs(serve._mb_pick_prefill([first, second]), second)
+            self.assertIs(serve._mb_pick_prefill([first, second]), first)
+            self.assertIs(serve._mb_pick_prefill([first, second]), second)
+        with mock.patch.object(serve, "MB_SHORT_PREFILL", False):
+            self.assertIs(serve._mb_pick_prefill([first, second]), first)
+
+    def test_arrival_during_first_feed(self):
+        # Run two scheduler iterations synchronously. Stop at the second
+        # feed, before any decoder or other thread is needed.
+        class StopLoop(BaseException):
+            pass
+
+        for enabled, expected in ((True, [(1, 128), (2, 15)]),
+                                  (False, [(1, 511), (2, 15)])):
+            with self.subTest(enabled=enabled), mock.patch.object(
+                    serve, "MB_SHORT_PREFILL", enabled), mock.patch.object(
+                    serve, "_mem_available_mib", return_value=16384):
+                e = SchedulingLoopEngine()
+                e.ensure_active_live = mock.Mock(side_effect=[None, None, StopLoop()])
+
+                def request(i, length):
+                    return dict(id=i, prompt=[i] * length, pos=0, slot=None,
+                                state="queued", limit=1, cancel=False, q=queue.Queue())
+
+                e._mb_reqs[1] = request(1, 512)
+                feeds = []
+                real_call = e.call
+
+                def call(**kw):
+                    if kw["op"] == "feed":
+                        feeds.append((kw["ids"][0], len(kw["ids"])))
+                        if len(feeds) == 2:
+                            raise StopLoop()
+                        e._mb_reqs[2] = request(2, 16)
+                    return real_call(**kw)
+
+                e.call = call
+                e._mb_decode_burst = lambda *args: None
+                with self.assertRaises(StopLoop):
+                    e._mb_loop()
+                self.assertEqual(feeds, expected)
+
     def test_decode_burst_runs_multiple_rounds_for_time_budget(self):
         e = BurstEngine()
         times = iter([0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7])

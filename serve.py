@@ -66,6 +66,8 @@ MB_LONG_PROMPT_TOKENS = int(os.environ.get("HX_MB_LONG_PROMPT_TOKENS", "32768"))
 MB_MAX_ACTIVE_TOKENS = int(os.environ.get("HX_MB_MAX_ACTIVE_TOKENS", "150000"))
 MB_OUTPUT_RESERVE = int(os.environ.get("HX_MB_OUTPUT_RESERVE", "8192"))
 MB_MIN_FREE_MIB = int(os.environ.get("HX_MB_MIN_FREE_MIB", "1536"))
+# Opt in to shorter first-token latency at the cost of more feed calls.
+MB_SHORT_PREFILL = os.environ.get("HX_MB_SHORT_PREFILL", "0") == "1"
 # Fair decode time slice per prefill chunk in multi-batch mode: after a prefill
 # chunk, run decode rounds until their elapsed time reaches this multiple of the
 # chunk time (capped by max rounds). Prevents 1 token/slot per prefill chunk
@@ -175,6 +177,20 @@ def _mb_reserved_tokens(req):
     cur = max(len(req["prompt"]), int(req.get("pos", 0)))
     want = min(max(0, int(req["limit"]) - int(req.get("emitted", 0))), MB_OUTPUT_RESERVE)
     return cur + want
+
+
+def _mb_pick_prefill(prefilling):
+    """Prefer the least remaining work, but give the oldest a turn after eight skips."""
+    oldest = prefilling[0]
+    if not MB_SHORT_PREFILL:
+        return oldest
+    skips = oldest.get("prefill_skips", 0)
+    if skips >= 8:
+        oldest["prefill_skips"] = 0
+        return oldest
+    chosen = min(prefilling, key=lambda r: len(r["prompt"]) - r["pos"])
+    oldest["prefill_skips"] = 0 if chosen is oldest else skips + 1
+    return chosen
 
 
 def model_fingerprint(path):
@@ -1517,11 +1533,11 @@ class Engine:
                 self.active = {}
                 self.live_owner = "active"
                 self.fg_saved_tokens = None
-                # M-A2: feed at most ONE 512-tok chunk of the oldest prefilling request so decoding never freezes
+                # Select one prefill per iteration, then give ready decoders a time slice.
                 prefill_s = 0.0
                 if prefilling:
                     t_pre = time.perf_counter()
-                    pr = prefilling[0]
+                    pr = _mb_pick_prefill(prefilling)
                     try:
                         sr = self.call(op="select_slot", slot=pr["slot"])
                         self._mb_live_slot = int(sr.get("slot", pr["slot"]))
@@ -1582,7 +1598,9 @@ class Engine:
                         with self._mb_cond:
                             n_dec = sum(1 for r in self._mb_reqs.values() if r["state"] == "decode" and not r["cancel"])
                         if n_dec == 0:
-                            step_chunk = len(pr["prompt"]) - 1
+                            # Bound the first feed too, so requests arriving during it
+                            # can be considered before the entire prompt has been fed.
+                            step_chunk = self._mb_chunk if MB_SHORT_PREFILL else len(pr["prompt"]) - 1
                         elif os.environ.get("HX_MB_DYNAMIC_CHUNK", "1") == "1":
                             dyn = 128 if n_dec >= 3 else (256 if n_dec == 2 else self._mb_chunk)
                             step_chunk = min(self._mb_chunk, dyn)
