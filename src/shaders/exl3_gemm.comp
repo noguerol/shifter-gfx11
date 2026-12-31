@@ -22,7 +22,7 @@ layout(push_constant, scalar) uniform P {
 
 const uint TN = 128u, KS = 64u;
 const uint KP_U32 = 18u; // 72 bytes/row (0-way bank conflict!)
-const uint TILE_U32 = (HALF != 0u) ? 20u : ((BITS == 2u) ? 16u : 8u * BITS);
+const uint TILE_U32 = (HALF != 0u) ? (8u * BITS + 4u) : ((BITS == 2u) ? 16u : 8u * BITS);
 const uint MT_MAX = (TM == 64u) ? 2u : 4u;
 
 shared uint Wp[TN * KP_U32];
@@ -114,22 +114,22 @@ void main() {
   uint64_t wTileBase = tBase + uint64_t((nb0 + sg) * TILE_U32) * 4u;
 
   uint k3_i0 = 0u, k3_i2 = 0u, k3_s2 = 0u;
-  if (BITS == 3u) {
+  if (BITS == 3u && HALF == 0u) {
     uint t0l = lane << 3u;
     uint b1 = (t0l + 257u) * 3u;
     k3_i0 = wrap_w((b1 - 16u) >> 5u, 24u);
     k3_i2 = wrap_w((b1 + 20u) >> 5u, 24u);
     k3_s2 = (0u - (b1 + 21u)) & 31u;
   }
-  // shifter-gfx11: half-integer rate 2.5 bpw (BITS == 2, 20 words per 256-weight tile), from
-  // exllamav3 exl3_dq.cuh dq8_half<KA = 2>: odd positions carry one extra bit, so eight windows
-  // from an even position span two groups of four (24 bits each, at most two words per group).
+  // Half rates alternate BITS and BITS+1. A four-symbol group needs
+  // 24 or 27 bits including the preceding bits of its first window.
   uint h7lo = 0u, h7hi = 0u, h7s = 0u, h3lo = 0u, h3hi = 0u, h3s = 0u;
   if (HALF != 0u) {
-    uint e7 = (((lane << 3u) >> 1u) + 4u) * 5u + 640u;
-    uint e3 = e7 - 10u;
-    h7lo = wrap_w((e7 - 24u) >> 5u, 20u); h7hi = wrap_w((e7 - 1u) >> 5u, 20u); h7s = (0u - e7) & 31u;
-    h3lo = wrap_w((e3 - 24u) >> 5u, 20u); h3hi = wrap_w((e3 - 1u) >> 5u, 20u); h3s = (0u - e3) & 31u;
+    uint d = 2u * BITS + 1u;
+    uint e7 = (4u * lane + 4u + 128u) * d;
+    uint e3 = e7 - 2u * d;
+    h7lo = wrap_w((e7 - (16u + d + BITS + 1u)) >> 5u, TILE_U32); h7hi = wrap_w((e7 - 1u) >> 5u, TILE_U32); h7s = (0u - e7) & 31u;
+    h3lo = wrap_w((e3 - (16u + d + BITS + 1u)) >> 5u, TILE_U32); h3hi = wrap_w((e3 - 1u) >> 5u, TILE_U32); h3s = (0u - e3) & 31u;
   }
   uint shuf4 = (lane + 31u) & 31u;
   uint clampL24 = min(lane, 23u);
@@ -147,7 +147,7 @@ void main() {
   uint ntw[4];
   [[unroll]] for (uint kti = 0u; kti < 4u; ++kti) {
     U32 Tbuf = U32(wTileBase + uint64_t(kti) * kTileStepBytes);
-    ntw[kti] = (BITS == 4u) ? Tbuf.v[lane] : (HALF != 0u ? Tbuf.v[min(lane, 19u)] : (BITS == 2u ? Tbuf.v[lane & 15u] : Tbuf.v[clampL24]));
+    ntw[kti] = (BITS == 4u) ? Tbuf.v[lane] : (HALF != 0u ? Tbuf.v[min(lane, TILE_U32 - 1u)] : (BITS == 2u ? Tbuf.v[lane & 15u] : Tbuf.v[clampL24]));
   }
 
   for (uint kt = 0u; kt < KT; kt += 4u) {
@@ -181,8 +181,8 @@ void main() {
         uint t7, t;
         { uint64_t m = (uint64_t(subgroupShuffle(ntw[kti], h7lo)) << 32ul) | uint64_t(subgroupShuffle(ntw[kti], h7hi)); t7 = uint(m >> h7s); }
         { uint64_t m = (uint64_t(subgroupShuffle(ntw[kti], h3lo)) << 32ul) | uint64_t(subgroupShuffle(ntw[kti], h3hi)); t = uint(m >> h3s); }
-        store_i8_quads((t >> 8u) & 0xFFFFu, (t >> 5u) & 0xFFFFu, (t >> 3u) & 0xFFFFu, t & 0xFFFFu,
-                       (t7 >> 8u) & 0xFFFFu, (t7 >> 5u) & 0xFFFFu, (t7 >> 3u) & 0xFFFFu, t7 & 0xFFFFu,
+        store_i8_quads((t >> (3u * BITS + 2u)) & 0xFFFFu, (t >> (2u * BITS + 1u)) & 0xFFFFu, (t >> (BITS + 1u)) & 0xFFFFu, t & 0xFFFFu,
+                       (t7 >> (3u * BITS + 2u)) & 0xFFFFu, (t7 >> (2u * BITS + 1u)) & 0xFFFFu, (t7 >> (BITS + 1u)) & 0xFFFFu, t7 & 0xFFFFu,
                        sg, lane, kti);
       } else {
         uint a = subgroupShuffle(ntw[kti], k3_i0);
@@ -203,7 +203,7 @@ void main() {
       if (TM == 128u && nt > 64u) nxa1 = ok1 ? V4(xBase1 + uint64_t(kn * 16u)).v[0] : uvec4(0u);
       [[unroll]] for (uint kti = 0u; kti < 4u; ++kti) {
         U32 Tbuf = U32(wTileBase + uint64_t(kn + kti) * kTileStepBytes);
-        ntw[kti] = (BITS == 4u) ? Tbuf.v[lane] : (HALF != 0u ? Tbuf.v[min(lane, 19u)] : (BITS == 2u ? Tbuf.v[lane & 15u] : Tbuf.v[clampL24]));
+        ntw[kti] = (BITS == 4u) ? Tbuf.v[lane] : (HALF != 0u ? Tbuf.v[min(lane, TILE_U32 - 1u)] : (BITS == 2u ? Tbuf.v[lane & 15u] : Tbuf.v[clampL24]));
       }
     }
 

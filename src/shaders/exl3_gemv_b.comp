@@ -10,7 +10,7 @@
 #include "exl3_common.glsl"
 
 layout(local_size_x = 128) in; // 4 waves of 32 lanes
-layout(constant_id = 0) const uint BITS = 4;     // 3, 4, or 5
+layout(constant_id = 0) const uint BITS = 4;     // 2 through 5, or 8 for the output head
 layout(constant_id = 1) const uint MAX_T = 4;    // exact T when FIXED_T=1; chunk size (2) when FIXED_T=0
 layout(constant_id = 2) const uint RESIDUAL = 1;
 layout(constant_id = 3) const uint FIXED_T = 0;  // 1 = dense/lm_head exact MAX_T, 0 = MoE dynamic cntBuf
@@ -24,7 +24,7 @@ layout(push_constant, scalar) uniform P {
 
 const uint K_WAVES = 4u / N_WAVES;
 const uint TILES_W = 8u / N_WAVES;
-const uint TILE_U32 = (HALF != 0u) ? 20u : ((BITS == 2u) ? 16u : 8u * BITS);
+const uint TILE_U32 = (HALF != 0u) ? (8u * BITS + 4u) : ((BITS == 2u) ? 16u : 8u * BITS);
 
 shared uint s_tile[4][160];  // used only for BITS == 5
 shared float s_red[4][128];
@@ -48,8 +48,8 @@ void decode_b2_i8(uint w, uint lo7, uint hi7, uint s7, uint lo3, uint hi3, uint 
   uint64_t m7 = (uint64_t(subgroupShuffle(w, lo7)) << 32ul) | uint64_t(subgroupShuffle(w, hi7));
   uint64_t m3 = (uint64_t(subgroupShuffle(w, lo3)) << 32ul) | uint64_t(subgroupShuffle(w, hi3));
   uint t7 = uint(m7 >> s7), t3 = uint(m3 >> s3);
-  q0 = decode_mul1_i8_quad((t3 >> 8u) & 0xFFFFu, (t3 >> 5u) & 0xFFFFu, (t3 >> 3u) & 0xFFFFu, t3 & 0xFFFFu);
-  q1 = decode_mul1_i8_quad((t7 >> 8u) & 0xFFFFu, (t7 >> 5u) & 0xFFFFu, (t7 >> 3u) & 0xFFFFu, t7 & 0xFFFFu);
+  q0 = decode_mul1_i8_quad((t3 >> (3u * BITS + 2u)) & 0xFFFFu, (t3 >> (2u * BITS + 1u)) & 0xFFFFu, (t3 >> (BITS + 1u)) & 0xFFFFu, t3 & 0xFFFFu);
+  q1 = decode_mul1_i8_quad((t7 >> (3u * BITS + 2u)) & 0xFFFFu, (t7 >> (2u * BITS + 1u)) & 0xFFFFu, (t7 >> (BITS + 1u)) & 0xFFFFu, t7 & 0xFFFFu);
 }
 
 void decode_b2i_i8(uint w, out int q0, out int q1) {
@@ -109,22 +109,22 @@ void main() {
   uint colBase = nWave * TILES_W * 16u;
 
   uint k3_i0 = 0u, k3_i2 = 0u, k3_s2 = 0u;
-  if (BITS == 3u) {
+  if (BITS == 3u && HALF == 0u) {
     uint t0 = lane << 3u;
     uint b1 = (t0 + 257u) * 3u;
     k3_i0 = wrap_w((b1 - 16u) >> 5u, 24u);
     k3_i2 = wrap_w((b1 + 20u) >> 5u, 24u);
     k3_s2 = (0u - (b1 + 21u)) & 31u;
   }
-  // shifter-gfx11: half-integer rate 2.5 bpw (BITS == 2, 20 words per 256-weight tile), from
-  // exllamav3 exl3_dq.cuh dq8_half<KA = 2>: odd positions carry one extra bit, so eight windows
-  // from an even position span two groups of four (24 bits each, at most two words per group).
+  // Half rates alternate BITS and BITS+1. A four-symbol group needs
+  // 24 or 27 bits including the preceding bits of its first window.
   uint h7lo = 0u, h7hi = 0u, h7s = 0u, h3lo = 0u, h3hi = 0u, h3s = 0u;
   if (HALF != 0u) {
-    uint e7 = (((lane << 3u) >> 1u) + 4u) * 5u + 640u;
-    uint e3 = e7 - 10u;
-    h7lo = wrap_w((e7 - 24u) >> 5u, 20u); h7hi = wrap_w((e7 - 1u) >> 5u, 20u); h7s = (0u - e7) & 31u;
-    h3lo = wrap_w((e3 - 24u) >> 5u, 20u); h3hi = wrap_w((e3 - 1u) >> 5u, 20u); h3s = (0u - e3) & 31u;
+    uint d = 2u * BITS + 1u;
+    uint e7 = (4u * lane + 4u + 128u) * d;
+    uint e3 = e7 - 2u * d;
+    h7lo = wrap_w((e7 - (16u + d + BITS + 1u)) >> 5u, TILE_U32); h7hi = wrap_w((e7 - 1u) >> 5u, TILE_U32); h7s = (0u - e7) & 31u;
+    h3lo = wrap_w((e3 - (16u + d + BITS + 1u)) >> 5u, TILE_U32); h3hi = wrap_w((e3 - 1u) >> 5u, TILE_U32); h3s = (0u - e3) & 31u;
   }
   uint k5_idx0 = 0u, k5_idx1 = 0u, k5_idx2 = 0u, k5_sh = 0u;
   if (BITS == 5u) {
@@ -163,7 +163,24 @@ void main() {
 
       uint64_t rowTileBase = tBase + uint64_t((kt * NT + nbWave) * TILE_U32) * 4u;
 
-      if (BITS == 5u) {
+      if (BITS == 8u) {
+        U32 Tbuf = U32(rowTileBase);
+        [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) {
+          uint a = Tbuf.v[ni * 64u + lane * 2u];
+          uint b = Tbuf.v[ni * 64u + lane * 2u + 1u];
+          uint prev = subgroupShuffle(b, shuf4);
+          int q0 = decode_mul1_i8_quad((prev << 8u) | (a >> 24u), a >> 16u, a >> 8u, a);
+          int q1 = decode_mul1_i8_quad((a << 8u) | (b >> 24u), b >> 16u, b >> 8u, b);
+          [[unroll]] for (uint t = 0u; t < MAX_T; ++t) {
+            acc1[t][ni].x += dotPacked4x8EXT(q0, a1p[t]);
+            acc1[t][ni].y += dotPacked4x8EXT(q1, a1p[t]);
+            if (RESIDUAL != 0u) {
+              acc2[t][ni].x += dotPacked4x8EXT(q0, a2p[t]);
+              acc2[t][ni].y += dotPacked4x8EXT(q1, a2p[t]);
+            }
+          }
+        }
+      } else if (BITS == 5u) {
         if (TILES_W >= 4u) {
           const uint GRPS = TILES_W / 4u;
           [[unroll]] for (uint grp = 0u; grp < GRPS; ++grp) {
@@ -224,7 +241,7 @@ void main() {
       } else {
         U32 Tbuf = U32(rowTileBase);
         uint tw[TILES_W];
-        [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) tw[ni] = Tbuf.v[HALF != 0u ? ni * 20u + min(lane, 19u) : (BITS == 2u ? ni * 16u + (lane & 15u) : ni * 24u + clampL24)];
+        [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) tw[ni] = Tbuf.v[HALF != 0u ? ni * TILE_U32 + min(lane, TILE_U32 - 1u) : (BITS == 2u ? ni * 16u + (lane & 15u) : ni * 24u + clampL24)];
         [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) {
           int q0, q1;
           if (HALF != 0u) decode_b2_i8(tw[ni], h7lo, h7hi, h7s, h3lo, h3hi, h3s, q0, q1);
@@ -331,7 +348,7 @@ void main() {
                         + dotPacked4x8EXT(p6, s2_2) + dotPacked4x8EXT(p7, s2_3);
           }
         }
-      } else if (BITS == 3u) {
+      } else if (BITS == 3u && HALF == 0u) {
         U32 Tbuf = U32(rowTileBase);
         uint tw[TILES_W];
         [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) tw[ni] = Tbuf.v[ni * 24u + clampL24];
@@ -361,18 +378,18 @@ void main() {
       } else if (HALF != 0u) {
         U32 Tbuf = U32(rowTileBase);
         uint tw[TILES_W];
-        [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) tw[ni] = Tbuf.v[ni * 20u + min(lane, 19u)];
+        [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) tw[ni] = Tbuf.v[ni * TILE_U32 + min(lane, TILE_U32 - 1u)];
         [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) {
           uint64_t m7 = (uint64_t(subgroupShuffle(tw[ni], h7lo)) << 32ul) | uint64_t(subgroupShuffle(tw[ni], h7hi));
           uint64_t m3 = (uint64_t(subgroupShuffle(tw[ni], h3lo)) << 32ul) | uint64_t(subgroupShuffle(tw[ni], h3hi));
           uint t7 = uint(m7 >> h7s), t3 = uint(m3 >> h3s);
-          int p0 = int(mul1_hash((t3 >> 8u) & 0xFFFFu) ^ 0x80808080u);
-          int p1 = int(mul1_hash((t3 >> 5u) & 0xFFFFu) ^ 0x80808080u);
-          int p2 = int(mul1_hash((t3 >> 3u) & 0xFFFFu) ^ 0x80808080u);
+          int p0 = int(mul1_hash((t3 >> (3u * BITS + 2u)) & 0xFFFFu) ^ 0x80808080u);
+          int p1 = int(mul1_hash((t3 >> (2u * BITS + 1u)) & 0xFFFFu) ^ 0x80808080u);
+          int p2 = int(mul1_hash((t3 >> (BITS + 1u)) & 0xFFFFu) ^ 0x80808080u);
           int p3 = int(mul1_hash(t3 & 0xFFFFu) ^ 0x80808080u);
-          int p4 = int(mul1_hash((t7 >> 8u) & 0xFFFFu) ^ 0x80808080u);
-          int p5 = int(mul1_hash((t7 >> 5u) & 0xFFFFu) ^ 0x80808080u);
-          int p6 = int(mul1_hash((t7 >> 3u) & 0xFFFFu) ^ 0x80808080u);
+          int p4 = int(mul1_hash((t7 >> (3u * BITS + 2u)) & 0xFFFFu) ^ 0x80808080u);
+          int p5 = int(mul1_hash((t7 >> (2u * BITS + 1u)) & 0xFFFFu) ^ 0x80808080u);
+          int p6 = int(mul1_hash((t7 >> (BITS + 1u)) & 0xFFFFu) ^ 0x80808080u);
           int p7 = int(mul1_hash(t7 & 0xFFFFu) ^ 0x80808080u);
           acc1[ni].x += dotPacked4x8EXT(p0, s1_0) + dotPacked4x8EXT(p1, s1_1)
                       + dotPacked4x8EXT(p2, s1_2) + dotPacked4x8EXT(p3, s1_3);
@@ -479,7 +496,7 @@ void main() {
       if (BITS == 4u) {
         [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) tw[ni] = Tbuf.v[ni * 32u + lane];
       } else if (HALF != 0u) {
-        [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) tw[ni] = Tbuf.v[ni * 20u + min(lane, 19u)];
+        [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) tw[ni] = Tbuf.v[ni * TILE_U32 + min(lane, TILE_U32 - 1u)];
       } else if (BITS == 2u) {
         [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) tw[ni] = Tbuf.v[ni * 16u + (lane & 15u)];
       } else {
@@ -497,8 +514,8 @@ void main() {
           uint64_t m7 = (uint64_t(subgroupShuffle(tw[ni], h7lo)) << 32ul) | uint64_t(subgroupShuffle(tw[ni], h7hi));
           uint64_t m3 = (uint64_t(subgroupShuffle(tw[ni], h3lo)) << 32ul) | uint64_t(subgroupShuffle(tw[ni], h3hi));
           uint t7 = uint(m7 >> h7s), t3 = uint(m3 >> h3s);
-          w0 = (t3 >> 8u) & 0xFFFFu; w1 = (t3 >> 5u) & 0xFFFFu; w2 = (t3 >> 3u) & 0xFFFFu; w3 = t3 & 0xFFFFu;
-          w4 = (t7 >> 8u) & 0xFFFFu; w5 = (t7 >> 5u) & 0xFFFFu; w6 = (t7 >> 3u) & 0xFFFFu; w7 = t7 & 0xFFFFu;
+          w0 = (t3 >> (3u * BITS + 2u)) & 0xFFFFu; w1 = (t3 >> (2u * BITS + 1u)) & 0xFFFFu; w2 = (t3 >> (BITS + 1u)) & 0xFFFFu; w3 = t3 & 0xFFFFu;
+          w4 = (t7 >> (3u * BITS + 2u)) & 0xFFFFu; w5 = (t7 >> (2u * BITS + 1u)) & 0xFFFFu; w6 = (t7 >> (BITS + 1u)) & 0xFFFFu; w7 = t7 & 0xFFFFu;
         } else if (BITS == 2u) {
           uint i1 = lane >> 1u;
           uint i0 = (i1 + 15u) & 15u;
@@ -627,7 +644,7 @@ void main() {
             }
           }
         }
-      } else if (BITS == 3u) {
+      } else if (BITS == 3u && HALF == 0u) {
         U32 Tbuf = U32(rowTileBase);
         uint tw[TILES_W];
         [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) tw[ni] = Tbuf.v[ni * 24u + clampL24];
@@ -661,18 +678,18 @@ void main() {
       } else if (HALF != 0u) {
         U32 Tbuf = U32(rowTileBase);
         uint tw[TILES_W];
-        [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) tw[ni] = Tbuf.v[ni * 20u + min(lane, 19u)];
+        [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) tw[ni] = Tbuf.v[ni * TILE_U32 + min(lane, TILE_U32 - 1u)];
         [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) {
           uint64_t m7 = (uint64_t(subgroupShuffle(tw[ni], h7lo)) << 32ul) | uint64_t(subgroupShuffle(tw[ni], h7hi));
           uint64_t m3 = (uint64_t(subgroupShuffle(tw[ni], h3lo)) << 32ul) | uint64_t(subgroupShuffle(tw[ni], h3hi));
           uint t7 = uint(m7 >> h7s), t3 = uint(m3 >> h3s);
-          int p0 = int(mul1_hash((t3 >> 8u) & 0xFFFFu) ^ 0x80808080u);
-          int p1 = int(mul1_hash((t3 >> 5u) & 0xFFFFu) ^ 0x80808080u);
-          int p2 = int(mul1_hash((t3 >> 3u) & 0xFFFFu) ^ 0x80808080u);
+          int p0 = int(mul1_hash((t3 >> (3u * BITS + 2u)) & 0xFFFFu) ^ 0x80808080u);
+          int p1 = int(mul1_hash((t3 >> (2u * BITS + 1u)) & 0xFFFFu) ^ 0x80808080u);
+          int p2 = int(mul1_hash((t3 >> (BITS + 1u)) & 0xFFFFu) ^ 0x80808080u);
           int p3 = int(mul1_hash(t3 & 0xFFFFu) ^ 0x80808080u);
-          int p4 = int(mul1_hash((t7 >> 8u) & 0xFFFFu) ^ 0x80808080u);
-          int p5 = int(mul1_hash((t7 >> 5u) & 0xFFFFu) ^ 0x80808080u);
-          int p6 = int(mul1_hash((t7 >> 3u) & 0xFFFFu) ^ 0x80808080u);
+          int p4 = int(mul1_hash((t7 >> (3u * BITS + 2u)) & 0xFFFFu) ^ 0x80808080u);
+          int p5 = int(mul1_hash((t7 >> (2u * BITS + 1u)) & 0xFFFFu) ^ 0x80808080u);
+          int p6 = int(mul1_hash((t7 >> (BITS + 1u)) & 0xFFFFu) ^ 0x80808080u);
           int p7 = int(mul1_hash(t7 & 0xFFFFu) ^ 0x80808080u);
           [[unroll]] for (uint t = 0u; t < MAX_T; ++t) {
             if (t < curT) {

@@ -279,13 +279,13 @@ void Model::qwen4_init(const std::filesystem::path &spv) {
     pipe_["exl3_qgu_s_r0"] = mk("exl3_quant_gu", sizeof(Exl3QuantGuPush), {0u, 0u, 0u});
     pipe_["exl3_qgu_s_r1"] = mk("exl3_quant_gu", sizeof(Exl3QuantGuPush), {0u, 0u, 1u});
     pipe_["exl3_qgu_t_h_r0"] = mk("exl3_quant_gu", sizeof(Exl3QuantGuPush), {1u, 1u, 0u});
-    // shifter-gfx11: 2 bpw and 2.5 bpw (key suffix "h") trellis rates, as used by the lower-bpw checkpoints.
-    for (uint32_t b : {2u, 3u, 4u, 5u}) {
+    // EXL3 integer and half-integer trellis rates (key suffix "h").
+    for (uint32_t b : {2u, 3u, 4u, 5u, 8u}) {
       std::string sb = std::to_string(b);
       for (uint32_t hf : {0u, 1u}) {
-        if (hf && b != 2u) continue;
+        if (hf && b != 2u && b != 3u) continue;
         std::string sh = sb + (hf ? "h" : "");
-        pipe_["exl3_gemv_" + sh + "_r0"] = mk("exl3_gemv", sizeof(Exl3GemvPush), {b, 0u, 0u, 1u, hf});
+        if (b != 8u) pipe_["exl3_gemv_" + sh + "_r0"] = mk("exl3_gemv", sizeof(Exl3GemvPush), {b, 0u, 0u, 1u, hf});
         pipe_["exl3_gemv_" + sh + "_r1"] = mk("exl3_gemv", sizeof(Exl3GemvPush), {b, 1u, 0u, 1u, hf});
         for (uint32_t ft : {2u, 3u, 4u, 5u, 6u, 7u, 8u}) {
           std::string sft = std::to_string(ft);
@@ -297,7 +297,7 @@ void Model::qwen4_init(const std::filesystem::path &spv) {
     }
     for (uint32_t b : {2u, 3u, 4u}) {
       for (uint32_t hf : {0u, 1u}) {
-        if (hf && b != 2u) continue;
+        if (hf && b != 2u && b != 3u) continue;
       std::string sb = std::to_string(b) + (hf ? "h" : "");
       pipe_["exl3_gemv_b2_" + sb + "_r0"] = mk("exl3_gemv_b", sizeof(Exl3GemvBPush), {b, 2u, 0u, 0u, 1u, hf});
       pipe_["exl3_gemv_b2_" + sb + "_r1"] = mk("exl3_gemv_b", sizeof(Exl3GemvBPush), {b, 2u, 1u, 0u, 2u, hf});
@@ -308,7 +308,7 @@ void Model::qwen4_init(const std::filesystem::path &spv) {
       if (hasCoop) {
         pipe_["exl3_gemm_" + sb + "_64_h"] = mk("exl3_gemm", sizeof(Exl3GemmPush), {b, 64u, 1u, hf});
         pipe_["exl3_gemm_" + sb + "_128_h"] = mk("exl3_gemm", sizeof(Exl3GemmPush), {b, 128u, 1u, hf});
-      } else {
+      } else if (!hf || b != 3u) {
         pipe_["exl3_gemm_" + sb + "_64_h"] = mk("exl3_gemm_rdna2", sizeof(Exl3GemmPush), {b, 64u, 1u});
       }
       }
