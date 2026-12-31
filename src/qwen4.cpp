@@ -3976,7 +3976,8 @@ std::vector<float> Model::qwen4_step(uint32_t token, int stopAfter) {
   return logits;
 }
 
-void Model::qwen4_prefill(const std::vector<uint32_t> &ids, const std::vector<ImageSpan> *images) {
+void Model::qwen4_prefill(const std::vector<uint32_t> &ids, const std::vector<ImageSpan> *images,
+                           bool needLogits) {
   if (ids.empty()) return;
   const auto &c = ck_.config();
   const uint32_t H = c.hidden, HC = c.hcCount, HCD = HC * H;
@@ -4272,7 +4273,7 @@ void Model::qwen4_prefill(const std::vector<uint32_t> &ids, const std::vector<Im
           for (uint32_t j = 0; j <= t % 32; ++j) lpOut_[c0 + base + j] = v[j];
         }
       }
-    } else if (lastChunk) {
+    } else if (lastChunk && needLogits) {
       qwen4_head(BA + boff_["xn"] + uint64_t(Tn - 1) * HCD * 2, 1, io_.address + ioLogitsOff_, false, false, false);
       stamp("head");
       gpu_.host_barrier();
@@ -4285,6 +4286,8 @@ void Model::qwen4_prefill(const std::vector<uint32_t> &ids, const std::vector<Im
     } else {
       gpu_.submit_wait();
       collect_timing();
+      // Never let a following sampler consume logits from an earlier feed.
+      if (lastChunk) lastLogits_.clear();
     }
     emit_prefill_progress(c0, Tn, nAll, c.layers, c.layers);
 

@@ -3,7 +3,7 @@
 //   {"op":"reset"}
 //   {"op":"snapshot","slot":0,"kv":false} / {"op":"restore","slot":0} -> {"ok":bool,"pos":..}
 //   {"op":"save_snapshot","slot":0,"path":"..."} / {"op":"load_snapshot","slot":0,"path":"..."} -> {"ok":bool}
-//   {"op":"feed","ids":[...]}             -> {"pos":..}  (consumes the tokens)
+//   {"op":"feed","ids":[...][,"need_logits":false]} -> {"pos":..}  (consumes the tokens)
 //   {"op":"begin","stop":[ids],"temperature":..,"top_k":..,"top_p":..,
 //    "min_p":..,"presence_penalty":..,"repetition_penalty":..,"seed":..}  -> sampling for a request
 //   {"op":"next"[,"force_token":id]}  -> {"tok":id,"consumed":bool,"pos":..}
@@ -401,7 +401,7 @@ int serve_stdio(Model &m) {
           tempVis.reset(); // Immediately free on-demand vision GPU memory before text prefill!
           m.prefill_multimodal(ids, spans);
         } else {
-          m.prefill(ids);
+          m.prefill(ids, r.value("need_logits", true));
         }
         if (useLookup) lookup.append(ids);
         double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

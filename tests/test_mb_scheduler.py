@@ -191,6 +191,32 @@ class MBSchedulerTest(unittest.TestCase):
         self.assertTrue(e.decode_before_prefill_done,
                         f"decoder only ran after prefill completed (feeds={e.prefill_feeds}, decode_calls={e.decode_calls})")
 
+    def test_intermediate_feed_can_skip_logits_except_at_snapshot(self):
+        # A decoder keeps prefill chunked. Stop after the prefill changes
+        # state, before consuming any tokens through the batch decoder.
+        e = SchedulingLoopEngine()
+        r = dict(id=1, slot=0, state="prefill", prompt=list(range(400)),
+                 pos=0, cancel=False, sys_split=256, q=queue.Queue())
+        e._mb_reqs[1] = r
+        e._mb_reqs[2] = dict(id=2, slot=1, state="decode", cancel=False)
+        feeds = []
+        real_call = e.call
+
+        def call(**kw):
+            if kw["op"] == "feed":
+                feeds.append((len(kw["ids"]), kw["need_logits"]))
+            return real_call(**kw)
+
+        e.call = call
+        e.ensure_active_live = mock.Mock(side_effect=[None] * 4 + [StopIteration])
+        e._mb_decode_burst = mock.Mock(side_effect=[None] * 3 + [StopIteration])
+        with mock.patch.dict(os.environ, {"HX_MB_PREFIX_SHARE": "1"}):
+            with self.assertRaises(StopIteration):
+                e._mb_loop()
+        self.assertEqual(feeds, [(128, False), (128, True), (128, False), (15, True)])
+        self.assertEqual(r["cur"], 399)
+        self.assertEqual(r["state"], "decode")
+
     def test_multi_decoder_gets_burst_between_prefill_chunks(self):
         e = SchedulingLoopEngine()
         qs = [queue.Queue() for _ in range(3)]

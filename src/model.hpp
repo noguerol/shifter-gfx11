@@ -85,7 +85,9 @@ public:
   uint64_t snapshot_bytes_per_token() const;
   uint64_t snapshot_state_bytes() const { return state_.size; }
   uint64_t snapshot_bytes() const;
-  void prefill(const std::vector<uint32_t> &ids);
+  // A caller that will feed more tokens before sampling can omit the
+  // final projection on supported backends.
+  void prefill(const std::vector<uint32_t> &ids, bool needLogits = true);
   void prefill_multimodal(const std::vector<uint32_t> &ids, const std::vector<ImageSpan> &images);
   VisionModel *vision() { return vision_.get(); }
   bool vision_enabled() const { return vision_ != nullptr || !visionMmproj_.empty(); }
@@ -324,7 +326,8 @@ private:
   void qwen4_mtp_draft_forward(uint32_t token, uint32_t mtpPos, bool useChainHidden,
                                bool useShortlist, bool gpuArgmax);
   std::vector<float> qwen4_step(uint32_t token, int stopAfter);
-  void qwen4_prefill(const std::vector<uint32_t> &ids, const std::vector<ImageSpan> *images = nullptr);
+  void qwen4_prefill(const std::vector<uint32_t> &ids, const std::vector<ImageSpan> *images = nullptr,
+                     bool needLogits = true);
   void qwen4_verify_forward(const std::vector<uint32_t> &tokens,
                             std::vector<std::vector<float>> &outLogits);
   void qwen4_verify_commit(const std::vector<uint32_t> &tokens, uint32_t keep,

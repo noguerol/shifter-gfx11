@@ -1605,7 +1605,11 @@ class Engine:
                         if pin_target and end > pin_target:
                             end = pin_target
                         if end > pr["pos"]:
-                            self.call(op="feed", ids=pr["prompt"][pr["pos"]:end])
+                            # Intermediate feeds only extend state. Preserve logits
+                            # at prefix snapshots and the final prefill boundary.
+                            need_logits = end == pin_target or end == len(pr["prompt"]) - 1
+                            self.call(op="feed", ids=pr["prompt"][pr["pos"]:end],
+                                      need_logits=need_logits)
                             pr["pos"] = end
                         if pin_target and pr["pos"] == pin_target:
                             if not self._memory_ok_for(self._snapshot_cost(pin_target), f"mb pin@{pin_target}"):

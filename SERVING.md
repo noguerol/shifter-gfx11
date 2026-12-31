@@ -336,3 +336,13 @@ build/engine --model models/Qwen3.6-35B-A3B-SQ4.gguf --ids 760,6511,314,9338,369
   - `ENGINE_DENSE_SQ=4` (or `5`): Quantize Qwen4 dense projections and shared experts for decode (`+15–30%` 1-tok decode, frees `~3 GB` on EXL3).
   - `ENGINE_MTP_VOCAB_FILE=<path>`: Override the MTP draft shortlist order with a custom token-ID file (e.g. `vocab/qwen4_mtp_it.txt`, see `docs/mtp-vocab.md`).
   - `ENGINE_NO_WMMA=1`: Force the non-WMMA RDNA2 Wave32 fallback path on RDNA3 GPUs (automatically selected on GPUs without `VK_KHR_cooperative_matrix`, such as Radeon 680M / `gfx1033`).
+
+## Intermediate worker feeds
+
+The multi-batch scheduler can now pass `"need_logits": false` on intermediate
+text feeds. This lets Qwen4 omit the vocabulary projection when another feed
+will follow before sampling. The worker clears the previous logits if it
+skips that projection. Always issue a normal feed before sampling. Other
+backends may ignore the hint. Omitting it keeps the original worker behavior.
+
+Final feeds and feeds ending at a shared prefix snapshot retain their logits.
