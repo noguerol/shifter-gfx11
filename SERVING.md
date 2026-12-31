@@ -71,6 +71,21 @@ Speculative decoding stays on under a budget when stops do not disable it. While
 
 ---
 
+## Adaptive solo prefill
+
+Set `HX_MB_SOLO_CHUNK=768` or `1024` to opt into bounded, adaptive feeds
+in continuous batching. With the default `HX_PREFILL_CHUNK=512`, the first
+1024 newly fed tokens use steps of at most 512. A restored prefix does not
+count toward this threshold. When no other request is present, later steps
+can grow up to the configured solo size, clamped to between one and two
+normal chunks. Any second request, even one waiting for a slot, prevents
+growth on the next step. Decoder-active sizing is unchanged.
+
+Larger steps can improve throughput but extend the wait for a request that
+arrives during a GPU dispatch. With this setting unset or zero, the existing
+prefill policy is unchanged. This option does not change admission or
+the order in which the scheduler chooses requests.
+
 ## Image input (Qwen4-35B-A3B)
 
 With `mmproj-F16.gguf` (from [`unsloth/Qwen4-35B-A3B-GGUF`](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF)) placed next to the Qwen4 checkpoint (or passed explicitly via `--mmproj PATH`), `serve.py` loads the 27-layer F16 ViT + 2×2 `qwen3vl_merger` on Vulkan (`~889 MB` VRAM) and accepts OpenAI multimodal `messages[].content` parts (`{"type": "image_url", "image_url": {"url": ...}}` or `{"type": "image", "image_url": ...}`):

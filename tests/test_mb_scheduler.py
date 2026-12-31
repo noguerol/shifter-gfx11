@@ -44,6 +44,7 @@ class SchedulingLoopEngine:
         self._mb_free = [0, 1]
         self._mb_slot_cache = {}
         self._mb_chunk = 128
+        self._mb_solo_cap = 0
         self._mb_live_slot = 0
         self._mb_thread = None
         self.lock = threading.Lock()
@@ -233,6 +234,38 @@ class MBSchedulerTest(unittest.TestCase):
         self.assertGreaterEqual(e.decode_calls, 4)
 
 
+
+    def test_solo_bound_counts_only_fresh_prefill(self):
+        req = dict(prefill_start=2048, pos=3071)
+        self.assertEqual(serve._mb_solo_chunk(req, 512, 1024, True), 512)
+        req["pos"] += 1
+        self.assertEqual(serve._mb_solo_chunk(req, 512, 1024, True), 1024)
+        self.assertEqual(serve._mb_solo_chunk(req, 512, 1024, False), 512)
+        self.assertEqual(serve._mb_solo_chunk(req, 256, 1024, True), 512)
+        self.assertEqual(serve._mb_solo_chunk(req, 512, 768, True), 768)
+        self.assertEqual(serve._mb_solo_chunk(req, 512, 128, True), 512)
+
+    def test_solo_growth_stops_for_another_waiter(self):
+        e = SchedulingLoopEngine()
+        e._mb_solo_cap = 256
+        e._mb_free = []
+        e._mb_reqs[1] = dict(id=1, slot=0, state="prefill", prompt=range(2048),
+                             pos=0, cancel=False, q=queue.Queue())
+        feeds = []
+        real_call = e.call
+
+        def call(**kw):
+            if kw["op"] == "feed":
+                feeds.append(len(kw["ids"]))
+                if len(feeds) == 3:
+                    e._mb_reqs[2] = dict(slot=None, state="queued", prompt=range(12), cancel=False)
+            return real_call(**kw)
+
+        e.call = call
+        e.ensure_active_live = mock.Mock(side_effect=[None] * 4 + [StopIteration])
+        with self.assertRaises(StopIteration):
+            e._mb_loop()
+        self.assertEqual(feeds, [128, 128, 256, 128])
 
     def test_single_to_batch_handoff_emits_pending_token_as_unconsumed_cur(self):
         # next_spec consumes every emitted token and parks the next sample in

@@ -124,6 +124,14 @@ def _is_slots_request(path):
     return path.split("?", 1)[0].rstrip("/") == "/slots"
 
 
+def _mb_solo_chunk(req, chunk, cap, solo):
+    """Bound startup latency and amortize later dispatches on idle queues."""
+    fed = req["pos"] - req["prefill_start"]
+    if not solo or fed < 2 * chunk:
+        return chunk
+    return max(chunk, min(cap, 2 * chunk))
+
+
 def _http_url(host, port):
     host = host or "0.0.0.0"
     if ":" in host:
@@ -313,6 +321,7 @@ class Engine:
         self._mb_thread = None
         self._mb_active_single = 0
         self._mb_chunk = max(128, int(os.environ.get("HX_PREFILL_CHUNK", "512")))
+        self._mb_solo_cap = max(0, int(os.environ.get("HX_MB_SOLO_CHUNK", "0")))
         self._mb_live_slot = 0
         # slot -> {"prefix": [...], "pos": int, "last_used": float}: state-only
         # snapshot at the end of a long prompt, used to resume the same slot
@@ -1578,6 +1587,8 @@ class Engine:
                                 self.call(op="reset")
                                 pr["pos"] = 0
                             pr["state"] = "prefill"
+                        # A restored prefix has not occupied any feed steps.
+                        pr.setdefault("prefill_start", pr["pos"])
                         # MS9: scale prefill chunk dynamically with active decoder count to cut p99 stutters.
                         with self._mb_cond:
                             n_dec = sum(1 for r in self._mb_reqs.values() if r["state"] == "decode" and not r["cancel"])
@@ -1588,6 +1599,12 @@ class Engine:
                             step_chunk = min(self._mb_chunk, dyn)
                         else:
                             step_chunk = self._mb_chunk
+                        if self._mb_solo_cap and not n_dec:
+                            # Recheck the queue between feeds, including requests
+                            # that have not been admitted to a slot yet.
+                            with self._mb_cond:
+                                solo = len(self._mb_reqs) == 1
+                            step_chunk = _mb_solo_chunk(pr, self._mb_chunk, self._mb_solo_cap, solo)
                         # MS6: capture the shared system/tool prefix at sys_split once, so a
                         # second concurrent agent can restore it instead of prefilling it again.
                         sys_split = int(pr.get("sys_split") or 0)
