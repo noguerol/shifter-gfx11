@@ -55,6 +55,7 @@ class SchedulingLoopEngine:
         self.sessions = {}
         self.model_fp = "fp"
         self.spec_k = 4
+        self._mb_fuse_last = False
         self.eos = {999}
         self.prefill_feeds = 0
         self.decode_calls = 0
@@ -259,6 +260,50 @@ class MBSchedulerTest(unittest.TestCase):
         self.assertEqual(r1["q"].get_nowait(), ("tok", 200))
         self.assertEqual(e._mb_reqs[2]["q"].get_nowait(), ("tok", 201))
         self.assertEqual(e._mb_reqs[2]["emitted"], 1)
+
+    def test_short_prompt_single_feed(self):
+        # Run through the first token. Never feed cur a second time.
+        for enabled, expected in ((True, [16]), (False, [15, 1])):
+            with self.subTest(enabled=enabled):
+                e = SchedulingLoopEngine()
+                e._mb_fuse_last = enabled
+                r = dict(id=1, slot=0, state="prefill", prompt=list(range(16)),
+                         pos=0, cancel=False, q=queue.Queue(), limit=2, emitted=0,
+                         sampling={"temperature": 0.0})
+                e._mb_reqs[1] = r
+                e.ensure_active_live = mock.Mock(side_effect=[None, StopIteration])
+                e._mb_decode_burst = lambda decoding, budget: e._mb_decode_once(decoding)
+                e.call = mock.Mock(wraps=e.call)
+                with self.assertRaises(StopIteration):
+                    e._mb_loop()
+                calls = [c.kwargs for c in e.call.call_args_list]
+                self.assertEqual([len(c["ids"]) for c in calls if c["op"] == "feed"], expected)
+                self.assertEqual(sum(c["op"] == "begin" for c in calls), 1)
+                self.assertEqual(r["emitted"], 1)
+                self.assertEqual(r["q"].get_nowait(), ("tok", 200))
+
+    def test_short_prompt_keeps_batch_and_snapshot_boundaries(self):
+        for length, pos, split, decoder, expected in (
+                (64, 10, 0, False, 53), (64, 0, 0, True, 63),
+                (300, 0, 256, False, 256), (1, 0, 0, False, 0)):
+            with self.subTest(length=length, pos=pos, split=split, decoder=decoder):
+                e = SchedulingLoopEngine()
+                e._mb_chunk = 512
+                e._mb_fuse_last = True
+                e._mb_reqs[1] = dict(id=1, slot=0, state="prefill", prompt=list(range(length)),
+                                     pos=pos, cancel=False, q=queue.Queue(), sys_split=split,
+                                     sampling={})
+                if decoder:
+                    e._mb_reqs[2] = dict(id=2, slot=1, state="decode", cancel=False)
+                e.ensure_active_live = mock.Mock(side_effect=[None, StopIteration])
+                e._mb_decode_burst = mock.Mock(side_effect=StopIteration)
+                e.call = mock.Mock(wraps=e.call)
+                with mock.patch.dict(os.environ, {"HX_MB_PREFIX_SHARE": "1"}):
+                    with self.assertRaises(StopIteration):
+                        e._mb_loop()
+                calls = [c.kwargs for c in e.call.call_args_list]
+                self.assertEqual(sum(len(c["ids"]) for c in calls if c["op"] == "feed"), expected)
+                self.assertFalse(any(c["op"] == "begin" for c in calls))
 
     def test_handoff_stop_token_retires_before_batch(self):
         e = SchedulingLoopEngine()

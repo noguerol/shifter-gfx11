@@ -319,6 +319,17 @@ For **OpenCode** (v2.4+), put sampling parameters and `enable_thinking` / `reaso
 
 ---
 
+## Single feed for short prompts
+
+Set `HX_MB_FUSE_LAST=1` to feed the entire short prompt at once when no
+decoder is active. The default is off. This avoids a separate one-token
+forward pass before the first sample. The prompt must fit within one
+normal prefill chunk. Long prompts, resumed prefixes, single-token prompts,
+shared prefix boundaries and concurrent decoders keep the original path.
+
+The last token now uses the batched prefill kernels. Numerical rounding and
+generated text may differ from a separate single-token forward pass.
+
 ## Direct CLI and verification gates
 
 ```sh

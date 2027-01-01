@@ -267,6 +267,7 @@ class Engine:
         self.capacity = 0
         self.vocab = 0
         self.spec_k = 0
+        self._mb_fuse_last = os.environ.get("HX_MB_FUSE_LAST", "0") == "1"
         self.vision = False
         self.eos = tuple(eos)
         self.model_fp = model_fingerprint(model)
@@ -1592,6 +1593,18 @@ class Engine:
                         # second concurrent agent can restore it instead of prefilling it again.
                         sys_split = int(pr.get("sys_split") or 0)
                         pin_target = 0
+                        # A short, fresh prompt with no other decoder can feed
+                        # its last token now. The scheduler enters single decode
+                        # under this same lock, so no other feed can invalidate
+                        # the logits before sampling. Keep cur unconsumed for
+                        # batch decoding, snapshots and restored prefixes.
+                        if (self._mb_fuse_last and not n_dec and not pr["pos"]
+                                and 1 < len(pr["prompt"]) <= min(self._mb_chunk, MB_LONG_PROMPT_TOKENS)
+                                and not PIN_MIN_TOKENS <= sys_split < len(pr["prompt"])):
+                            self.call(op="feed", ids=pr["prompt"])
+                            self.call(op="begin", stop=list(self.eos), **pr["sampling"])
+                            pr["began"] = True
+                            pr["pos"] = len(pr["prompt"])
                         if (os.environ.get("HX_MB_PREFIX_SHARE", "1") != "0"
                                 and not pr.get("pin_done") and PIN_MIN_TOKENS <= sys_split <= PIN_MAX_TOKENS
                                 and pr["pos"] < sys_split < len(pr["prompt"]) - 1):
