@@ -20,7 +20,8 @@ void main() {
     for (uint k = 0; k < STRIDE; ++k) acc ^= V4(p.src).v[base + k * 256u + t];
     uint h = acc.x ^ acc.y ^ acc.z ^ acc.w;
     h ^= subgroupShuffleXor(h, 16u);
-    if ((t & 31u) == 0u) U32(p.dst).v[g] = scr(h) == 0ul ? 1u : h;
+    // One output per 32-lane group, eight outputs per workgroup.
+    if ((t & 31u) == 0u) U32(p.dst).v[g * 8u + t / 32u] = scr(h) == 0ul ? 1u : h;
     return;
   }
   // Pointer chase: every lane walks its own chain, 32 chains interleaved (8 B apart).
