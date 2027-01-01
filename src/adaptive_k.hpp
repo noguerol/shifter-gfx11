@@ -14,11 +14,11 @@ public:
   }
 
   unsigned limit(unsigned requested) const {
-    return enabled_ && capped_ && requested > 1 ? 1u : requested;
+    return enabled_ && capped_ && requested == 4 ? 1u : requested;
   }
 
-  void round(unsigned planned, unsigned drafted, unsigned accepted) {
-    if (!enabled_ || planned != 4) return;
+  void round(unsigned planned, unsigned drafted, unsigned accepted, bool widened = false) {
+    if (!enabled_ || planned != 4 || widened) return;
     if (!capped_) {
       if (drafted == 0) return;
       narrowGood_ = 0;

@@ -514,11 +514,9 @@ int serve_stdio(Model &m) {
         uint32_t K = 0, K0 = 0;
         if (m.spec_k() > 0 && m.position() > 0 && maxNew > 1 && remCap > 1)
           K = std::min({m.spec_k(), m.max_verify() - 1, maxNew - 1, remCap - 1});
-        const uint32_t plannedK = K;
+        K0 = K;
         const bool adaptiveEligible = adaptiveEnabled && sp.temperature <= 0.f &&
             sp.presence == 0.f && sp.repetition == 1.0f;
-        if (adaptiveEligible) K = adaptiveK.limit(K);
-        K0 = K;
         if (K == 0) {
           m.step(tok0);
           if (useLookup) lookup.append({&tok0, 1});
@@ -547,9 +545,10 @@ int serve_stdio(Model &m) {
         // Qwen: a fourth draft pays off on literal copies and loses on prose.
         const bool wide = !m.is_qwen4() || !useLookup || !streakNeed || streak >= streakNeed;
         if (useLookup && sp.temperature <= 0.f && !agreeMode && wide)
-          copied = lookup.propose(tok0, K);
-        // A wide Qwen verify is profitable for copies but can waste a fourth
-        // MTP pass on prose. Limit only the neural path, not the matcher.
+          copied = lookup.propose(tok0, K0);
+        // Adaptive K and the existing Qwen lookup cap apply only to neural drafts,
+        // after lookup has had the full legal width available.
+        K = adaptiveEligible && copied.empty() ? adaptiveK.limit(K0) : K0;
         if (useLookup && m.is_qwen4() && copied.empty()) K = std::min(K, 3u);
         if (!copied.empty() || m.dspark_enabled()) {
           auto props = copied.empty() ? m.dspark_draft_block(tok0, K)
@@ -706,7 +705,7 @@ int serve_stdio(Model &m) {
         reply({{"toks", outToks}, {"consumed", outConsumed},
                {"pos", m.position()}, {"drafted", drafted}, {"accepted", accepted},
                {"lookup", widened}, {"streak", streak}});
-        if (adaptiveEligible) adaptiveK.round(plannedK, drafted, accepted);
+        if (adaptiveEligible && copied.empty()) adaptiveK.round(K0, drafted, accepted, widened);
         streak = accepted == drafted ? streak + 1 : 0;
       } else if (op == "take_pending") {
         // Hand a request from the single-slot next_spec protocol to the
