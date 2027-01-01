@@ -171,6 +171,30 @@ def _exclusive_after_mb(e):
         e.lock.release()
 
 
+def _mb_best_pin(pinned, prompt):
+    """Return the longest pinned strict prefix of prompt, preserving first ties."""
+    best_pin, best_lcp = None, 0
+    for ps, pinfo in list(pinned.items()):
+        ptoks = pinfo.get("tokens", [])
+        n = len(ptoks)
+        if n <= best_lcp or n >= len(prompt):
+            continue
+        if ptoks[0] != prompt[0] or ptoks[-1] != prompt[n - 1]:
+            continue
+        # Geometric chunks trade some late-miss work for faster common hits.
+        # Bounded C-level comparisons avoid per-token Python overhead and huge copies.
+        checked = 0
+        chunk_end = min(64, n)
+        while ptoks[checked:chunk_end] == prompt[checked:chunk_end]:
+            if chunk_end == n:
+                best_pin, best_lcp = ps, n
+                break
+            checked = chunk_end
+            chunk_end = min(n, chunk_end * 4)
+
+    return best_pin, best_lcp
+
+
 def _mb_reserved_tokens(req):
     cur = max(len(req["prompt"]), int(req.get("pos", 0)))
     want = min(max(0, int(req["limit"]) - int(req.get("emitted", 0))), MB_OUTPUT_RESERVE)
@@ -1531,17 +1555,7 @@ class Engine:
                             long_prompt = len(prompt) > MB_LONG_PROMPT_TOKENS
                             cache_pos = self._slot_match_len(slot, prompt)
                             # Reuse the longest matching pinned system/tools snapshot.
-                            best_pin, best_lcp = None, 0
-                            for ps, pinfo in list(self.pinned.items()):
-                                ptoks = pinfo.get("tokens", [])
-                                if len(ptoks) < len(prompt):
-                                    lcp = 0
-                                    mx = min(len(ptoks), len(prompt) - 1)
-                                    while lcp < mx and ptoks[lcp] == prompt[lcp]:
-                                        lcp += 1
-                                    if lcp == len(ptoks) and lcp > best_lcp:
-                                        best_lcp = lcp
-                                        best_pin = ps
+                            best_pin, best_lcp = _mb_best_pin(self.pinned, prompt)
                             if long_prompt:
                                 # Preserve parked slots/pins/sessions when they fit; evict
                                 # LRU caches only if the live heap/OS budget is short.
