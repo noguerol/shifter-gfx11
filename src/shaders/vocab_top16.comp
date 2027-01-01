@@ -1,0 +1,74 @@
+#version 460
+#extension GL_EXT_control_flow_attributes : require
+#include "common.glsl"
+
+layout(local_size_x = 32) in;
+
+layout(push_constant, scalar) uniform Push {
+    uint64_t src;
+    uint64_t dst;
+    uint cols;
+    uint groups;
+    uint paired;
+    uint pad;
+} p;
+
+void main() {
+    const uint lane = gl_SubgroupInvocationID;
+    const uint group = gl_WorkGroupID.x;
+    const uint batch = gl_WorkGroupID.y;
+    const uint base = group * 512u;
+    const float negInf = uintBitsToFloat(0xff800000u);
+
+    float scores[16];
+    uint ids[16];
+    [[unroll]] for (uint j = 0u; j < 16u; ++j) {
+        uint col = base + lane + j * 32u;
+        float score = negInf;
+        uint id = 0xffffffffu;
+        if (col < p.cols) {
+            uint offset = batch * p.cols + col;
+            if (p.paired != 0u) {
+                uint word = offset * 2u;
+                score = uintBitsToFloat(U32(p.src).v[word]);
+                id = U32(p.src).v[word + 1u];
+            } else {
+                score = F32(p.src).v[offset];
+                id = col;
+            }
+            if (isnan(score)) {
+                score = negInf;
+                id = 0xffffffffu;
+            }
+        }
+        scores[j] = score;
+        ids[j] = id;
+    }
+
+    uint outBase = (batch * p.groups + group) * 32u;
+    // Recursive ABI: each group emits 16 (score,id) pairs; the next pass reads
+    // groups*16 paired entries per row until one group remains.
+    // Each pass chooses the maximum score, then the smallest ID among score ties.
+    // The chosen entry is invalidated before the next of the sixteen exact passes.
+    [[unroll]] for (uint rank = 0u; rank < 16u; ++rank) {
+        float localMax = negInf;
+        [[unroll]] for (uint j = 0u; j < 16u; ++j)
+            localMax = max(localMax, scores[j]);
+        float bestScore = subgroupMax(localMax);
+
+        uint localId = 0xffffffffu;
+        [[unroll]] for (uint j = 0u; j < 16u; ++j)
+            if (scores[j] == bestScore) localId = min(localId, ids[j]);
+        uint bestId = subgroupMin(localId);
+
+        if (lane == 0u) {
+            U32(p.dst).v[outBase + rank * 2u] = floatBitsToUint(bestScore);
+            U32(p.dst).v[outBase + rank * 2u + 1u] = bestId;
+        }
+        [[unroll]] for (uint j = 0u; j < 16u; ++j)
+            if (scores[j] == bestScore && ids[j] == bestId) {
+                scores[j] = negInf;
+                ids[j] = 0xffffffffu;
+            }
+    }
+}
