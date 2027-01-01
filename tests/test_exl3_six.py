@@ -49,10 +49,12 @@ class SixBitTrellisTest(unittest.TestCase):
         self.assertEqual(len(loops), 2)
         for line in loops:
             self.assertIn('6u', line)
-        for shader, count in [('gemv', 1), ('gemv_b', 3), ('gemm', 1), ('gemm_rdna2', 1)]:
+        for shader, count in [('gemv', 0), ('gemv_b', 3), ('gemm', 1), ('gemm_rdna2', 1)]:
             text = (src / 'shaders' / f'exl3_{shader}.comp').read_text()
             self.assertEqual(text.count('exl3_lane6('), count)
-            if shader == 'gemv_b':
+            if shader in ('gemv', 'gemv_b'):
                 self.assertIn('uint prev = subgroupShuffle(b[ni], shuf4)', text)
+                self.assertIn('uint hi = (lane & 1u) != 0u ? a[ni]', text)
+                self.assertIn('(hi << 14u) | (lo >> 18u)', text)
             if shader.startswith('gemm'):
                 self.assertIn('exl3_lane6(wTileBase + uint64_t(kt + kti) * kTileStepBytes', text)

@@ -191,10 +191,20 @@ void main() {
           s1_0, s1_1, s1_2, s1_3, s2_0, s2_1, s2_2, s2_3, acc1[ni], acc2[ni]);
       }
     } else if (BITS == 6u) {
+      // Load both words for all tiles before exchanging the preceding lane's second word.
+      U32 T = U32(rowTileBase);
+      uint i = (lane * 3u) >> 1u;
+      uint a[TILES_W], b[TILES_W];
       [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) {
-        uint64_t bits6 = exl3_lane6(rowTileBase + uint64_t(ni * TILE_U32) * 4u, lane);
-        acc_tile_dp4a(exl3_sym6(bits6, 0u), exl3_sym6(bits6, 1u), exl3_sym6(bits6, 2u), exl3_sym6(bits6, 3u),
-                      exl3_sym6(bits6, 4u), exl3_sym6(bits6, 5u), exl3_sym6(bits6, 6u), exl3_sym6(bits6, 7u),
+        a[ni] = T.v[ni * TILE_U32 + i];
+        b[ni] = T.v[ni * TILE_U32 + i + 1u];
+      }
+      [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) {
+        uint prev = subgroupShuffle(b[ni], shuf4);
+        uint hi = (lane & 1u) != 0u ? a[ni] : (prev << 16u) | (a[ni] >> 16u);
+        uint lo = (lane & 1u) != 0u ? b[ni] : (a[ni] << 16u) | (b[ni] >> 16u);
+        acc_tile_dp4a(hi >> 10u, hi >> 4u, (hi << 2u) | (lo >> 30u), (hi << 8u) | (lo >> 24u),
+                      (hi << 14u) | (lo >> 18u), lo >> 12u, lo >> 6u, lo,
                       s1_0, s1_1, s1_2, s1_3, s2_0, s2_1, s2_2, s2_3, acc1[ni], acc2[ni]);
       }
     } else if (HALF != 0u) {
