@@ -171,6 +171,41 @@ def _exclusive_after_mb(e):
         e.lock.release()
 
 
+MB_ALIGN_TOKENS = 32
+
+
+def _mb_align_sys_split(sys_split, prompt_len, pos=0):
+    """Return a safe aligned shared-prefix boundary, or zero when ineligible."""
+    if not PIN_MIN_TOKENS <= sys_split <= PIN_MAX_TOKENS:
+        return 0
+    if sys_split >= prompt_len - 1:
+        return 0
+    aligned = min(sys_split, prompt_len - 3) // MB_ALIGN_TOKENS * MB_ALIGN_TOKENS
+    # Keep two prefill tokens before the held final token.
+    if aligned <= pos or aligned < PIN_MIN_TOKENS:
+        return 0
+    return aligned
+
+
+def _mb_snapshot_eligible(snapshot_len, prompt_len):
+    """Snapshots must be aligned prefixes and leave at least two prefill tokens."""
+    return 0 < snapshot_len <= prompt_len - 3 and snapshot_len % MB_ALIGN_TOKENS == 0
+
+
+def _mb_aligned_chunk_end(pos, end, prefill_end):
+    """Align intermediate chunk lengths without stalling or dropping prompt input."""
+    if end >= prefill_end:
+        return end
+    length = end - pos
+    aligned = (length // MB_ALIGN_TOKENS) * MB_ALIGN_TOKENS
+    if aligned and aligned < length:
+        end = pos + aligned
+    # Do not strand exactly one prefill token; back off a full alignment unit if possible.
+    if prefill_end - end == 1 and end - pos > MB_ALIGN_TOKENS:
+        end -= MB_ALIGN_TOKENS
+    return end
+
+
 def _mb_reserved_tokens(req):
     cur = max(len(req["prompt"]), int(req.get("pos", 0)))
     want = min(max(0, int(req["limit"]) - int(req.get("emitted", 0))), MB_OUTPUT_RESERVE)
@@ -1525,15 +1560,20 @@ class Engine:
                     try:
                         sr = self.call(op="select_slot", slot=pr["slot"])
                         self._mb_live_slot = int(sr.get("slot", pr["slot"]))
+                        align_gdn = os.environ.get("HX_MB_ALIGN_GDN") == "1"
                         if pr["state"] == "prefill_init":
                             prompt = pr["prompt"]
                             slot = pr["slot"]
                             long_prompt = len(prompt) > MB_LONG_PROMPT_TOKENS
                             cache_pos = self._slot_match_len(slot, prompt)
+                            if align_gdn and not _mb_snapshot_eligible(cache_pos, len(prompt)):
+                                cache_pos = 0
                             # Reuse the longest matching pinned system/tools snapshot.
                             best_pin, best_lcp = None, 0
                             for ps, pinfo in list(self.pinned.items()):
                                 ptoks = pinfo.get("tokens", [])
+                                if align_gdn and not _mb_snapshot_eligible(len(ptoks), len(prompt)):
+                                    continue
                                 if len(ptoks) < len(prompt):
                                     lcp = 0
                                     mx = min(len(ptoks), len(prompt) - 1)
@@ -1591,6 +1631,8 @@ class Engine:
                         # MS6: capture the shared system/tool prefix at sys_split once, so a
                         # second concurrent agent can restore it instead of prefilling it again.
                         sys_split = int(pr.get("sys_split") or 0)
+                        if align_gdn:
+                            sys_split = _mb_align_sys_split(sys_split, len(pr["prompt"]), pr["pos"])
                         pin_target = 0
                         if (os.environ.get("HX_MB_PREFIX_SHARE", "1") != "0"
                                 and not pr.get("pin_done") and PIN_MIN_TOKENS <= sys_split <= PIN_MAX_TOKENS
@@ -1604,6 +1646,8 @@ class Engine:
                         end = min(len(pr["prompt"]) - 1, pr["pos"] + step_chunk)
                         if pin_target and end > pin_target:
                             end = pin_target
+                        if align_gdn:
+                            end = _mb_aligned_chunk_end(pr["pos"], end, len(pr["prompt"]) - 1)
                         if end > pr["pos"]:
                             self.call(op="feed", ids=pr["prompt"][pr["pos"]:end])
                             pr["pos"] = end

@@ -336,3 +336,12 @@ build/engine --model models/Qwen3.6-35B-A3B-SQ4.gguf --ids 760,6511,314,9338,369
   - `ENGINE_DENSE_SQ=4` (or `5`): Quantize Qwen4 dense projections and shared experts for decode (`+15–30%` 1-tok decode, frees `~3 GB` on EXL3).
   - `ENGINE_MTP_VOCAB_FILE=<path>`: Override the MTP draft shortlist order with a custom token-ID file (e.g. `vocab/qwen4_mtp_it.txt`, see `docs/mtp-vocab.md`).
   - `ENGINE_NO_WMMA=1`: Force the non-WMMA RDNA2 Wave32 fallback path on RDNA3 GPUs (automatically selected on GPUs without `VK_KHR_cooperative_matrix`, such as Radeon 680M / `gfx1033`).
+
+## Multi-batch GDN alignment
+
+Set `HX_MB_ALIGN_GDN=1` to opt in to 32-token alignment for multi-batch shared-prefix snapshots and intermediate prefill chunks. The flag is off by default and does not alter decode or speculative paths. Shared-prefix boundaries remain within `PIN_MIN_TOKENS=256` and `PIN_MAX_TOKENS=32768`. Alignment rounds down, never expands eligibility, and leaves at least two prefill tokens before the held final prompt token. Unaligned or too-close pinned/parked snapshots are ignored. Chunk alignment preserves progress and the complete prompt input, avoids a one-token prefill tail when a 32-token backoff is possible, and never exceeds the chunk budget.
+
+Qwen4 cooperative prefill processes 32-token blocks. Splitting a block can change
+greedy output. The option trades some prefix reuse for more consistent boundaries.
+Use a fresh cache and a multiple of 32 for the engine chunk size. It does not
+guarantee equal output across single-token decode and full prefill.

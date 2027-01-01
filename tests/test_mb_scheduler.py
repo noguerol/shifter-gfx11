@@ -142,6 +142,91 @@ class SchedulingLoopEngine:
         return {"ok": True}
 
 
+class AlignmentTests(unittest.TestCase):
+    def test_pins_in_scheduler(self):
+        class EndOfRequest(Exception):
+            pass
+
+        prompt = list(range(514))
+        for enabled, cached, expected in (("0", False, 511), ("1", False, 480),
+                                          ("0", True, 511), ("1", True, 480)):
+            with self.subTest(enabled=enabled, cached=cached):
+                engine = SchedulingLoopEngine()
+                engine._mb_reqs[1] = {
+                    "id": 1, "slot": 0, "state": "prefill_init", "prompt": prompt,
+                    "pos": 0, "cur": 0, "limit": 1, "emitted": 0, "sampling": {},
+                    "q": queue.Queue(), "cancel": False, "sys_split": 511,
+                }
+                if cached:
+                    engine.pinned = {i: {"tokens": prompt[:i]} for i in (480, 511)}
+                calls = []
+                original = engine.call
+
+                def record(**kw):
+                    calls.append(kw)
+                    if kw["op"] == "release_idle_slots":
+                        raise EndOfRequest()
+                    if kw["op"] == "restore":
+                        return {"ok": True, "pos": kw["slot"]}
+                    return original(**kw)
+
+                engine.call = record
+                with mock.patch.dict(os.environ, {"HX_MB_ALIGN_GDN": enabled,
+                                                  "HX_MB_PREFIX_SHARE": "1"}):
+                    with self.assertRaises(EndOfRequest):
+                        engine._mb_loop()
+                restores = [c["slot"] for c in calls if c["op"] == "restore"]
+                self.assertEqual(restores, [expected] if cached else [])
+                feeds = [c["ids"] for c in calls if c["op"] == "feed"]
+                if not cached:
+                    self.assertEqual(feeds[0], prompt[:expected])
+                    self.assertIn(prompt[:expected], [r["tokens"] for r in engine.pinned.values()])
+                self.assertEqual(sum(feeds, []), prompt[expected:] if cached else prompt)
+
+    def test_split_rounds_down_inside_real_pin_limits(self):
+        self.assertEqual(serve.PIN_MIN_TOKENS, 256)
+        self.assertEqual(serve.PIN_MAX_TOKENS, 32768)
+        self.assertEqual(serve._mb_align_sys_split(300, 500), 288)
+        self.assertEqual(serve._mb_align_sys_split(255, 500), 0)
+        self.assertEqual(serve._mb_align_sys_split(32769, 40000), 0)
+        self.assertEqual(serve._mb_align_sys_split(512, 514), 480)
+        self.assertEqual(serve._mb_align_sys_split(512, 513), 0)
+        self.assertEqual(serve._mb_align_sys_split(513, 620, 512), 0)
+        # Rounding down must not extend an ineligible boundary into eligibility.
+        self.assertEqual(serve._mb_align_sys_split(256, 258), 0)
+
+    def test_snapshot_requires_alignment_and_two_prefill_tokens(self):
+        self.assertTrue(serve._mb_snapshot_eligible(256, 300))
+        self.assertFalse(serve._mb_snapshot_eligible(257, 300))
+        self.assertFalse(serve._mb_snapshot_eligible(288, 290))
+        self.assertFalse(serve._mb_snapshot_eligible(0, 300))
+
+    def test_chunk_rounds_intermediate_down_and_keeps_budget(self):
+        self.assertEqual(serve._mb_aligned_chunk_end(0, 70, 200), 64)
+        self.assertEqual(serve._mb_aligned_chunk_end(32, 100, 200), 96)
+        # Final prefill chunk is allowed to be short and must finish all prefill input.
+        self.assertEqual(serve._mb_aligned_chunk_end(160, 199, 199), 199)
+        self.assertLessEqual(serve._mb_aligned_chunk_end(0, 70, 200), 70)
+
+    def test_chunk_avoids_single_token_tail_when_backoff_possible(self):
+        # An aligned end at 192 with prefill_end 193 would leave one token.
+        self.assertEqual(serve._mb_aligned_chunk_end(0, 192, 193), 160)
+        # A short chunk cannot be backed off without stalling, so retain progress.
+        self.assertEqual(serve._mb_aligned_chunk_end(0, 32, 33), 32)
+
+    def test_no_stall_or_gap_in_prefill(self):
+        for chunk in (128, 129, 255, 256, 511, 512):
+            for target in range(1, 1500):
+                pos = 0
+                while pos < target:
+                    end = serve._mb_aligned_chunk_end(pos, min(pos + chunk, target), target)
+                    self.assertTrue(pos < end <= min(pos + chunk, target))
+                    if end < target:
+                        self.assertEqual(end % 32, 0)
+                        self.assertGreater(target - end, 1)
+                    pos = end
+
+
 class MBSchedulerTest(unittest.TestCase):
     def test_decode_burst_runs_multiple_rounds_for_time_budget(self):
         e = BurstEngine()
