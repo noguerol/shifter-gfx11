@@ -12,6 +12,7 @@
 
 #include "sampler.hpp"
 #include "hx_lookup.hpp"
+#include "mtp_extend.hpp"
 #include <cstdlib>
 
 #include <nlohmann/json.hpp>
@@ -91,6 +92,10 @@ int serve_stdio(Model &m) {
   // whose first token the neural drafter also proposed.
   const std::string lookupMode = lookupEnv ? std::string(lookupEnv) : "";
   const bool useLookup = (lookupMode == "1" || lookupMode == "agree") && (m.is_qwen4() || m.is_inkling());
+  static const bool mtpExtend = [] {
+    const char *e = std::getenv("HX_MTP_EXTEND");
+    return e && std::string(e) == "1";
+  }();
   {
     const auto gm = m.gpu_memory();
     reply({{"ready", true}, {"vocab", m.config().vocab}, {"capacity", m.capacity()},
@@ -545,10 +550,12 @@ int serve_stdio(Model &m) {
             if (stop.count(dtok)) break;
           }
         } else if (sp.temperature <= 0.f && sp.presence == 0.f && sp.repetition == 1.0f) {
+          const bool extendCandidate = mtpExtend && m.is_qwen4() && m.spec_k() == 4 &&
+                                       !agreeMode && K >= 3;
           for (uint32_t d = 0; d < K; ++d) {
             float peak = 1.0f;
             uint32_t dtok = m.mtp_draft_greedy(cur, m.position() - 1 + d, d > 0, useShort,
-                                               useConf ? &peak : nullptr);
+                                               (useConf || (d == 0 && extendCandidate)) ? &peak : nullptr);
             if (useConf) {
               cumConf *= peak;
               float dropThr = (d == 0) ? specConf[2] : specConf[1];
@@ -562,6 +569,9 @@ int serve_stdio(Model &m) {
             cur = dtok;
             if (stop.count(dtok)) break;
             if (useConf && specConf[0] > 0.f && cumConf < specConf[0]) break;
+            if (d == 0 && extendCandidate &&
+                mtp_extend_guard(peak, maxNew, remCap, m.max_verify()))
+              K = 6;
           }
         } else {
           for (uint32_t d = 0; d < K; ++d) {
