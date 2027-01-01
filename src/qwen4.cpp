@@ -2802,11 +2802,12 @@ void Model::qwen4_layer_decode_batch(uint32_t i, const std::vector<BatchSlotRef>
   gpu_.barrier();
   const uint32_t gxGu = isExl3Moe ? (F / 128u) : ((2 * F) / 4);
   const uint32_t gxDn = isExl3Moe ? (H / 128u) : (H / 8);
+  stamp("router");
   GroupSmallPush gr{R("sel"), R("cnt"), R("off"), R("rtok"), R("rexp"), R("pos"), R("actExp"),
                     R("ind"), Tn, bE, c.experts, gxGu, gxDn};
   gpu_.dispatch(pipe_["group_small"], gr, 1);
   gpu_.barrier();
-  stamp("router");
+  stamp("moe.group");
 
   if (isExl3Moe) {
     const sq::Weight &uw = ck_.weight(p + "moe.experts.0.up");
@@ -2831,6 +2832,7 @@ void Model::qwen4_layer_decode_batch(uint32_t i, const std::vector<BatchSlotRef>
     Exl3QuantGuPush qg{R("cur"), addr(gw.suh), addr(uw.suh), R("rexp"), R("rtok"), receG, receU, H, bE, H, Rec4k};
     gpu_.dispatch(pipe_.at(qgu), qg, Tn * bE);
     gpu_.barrier();
+    stamp("moe.quant1");
     Exl3GemvBPush gu{addr(gw.core), receG, addr(gw.svh), R("gu"), R("actExp"), R("cnt"), R("off"),
                      H, F, gStrideB, Rec4k, 2 * F, 0u, Tn};
     gpu_.dispatch_indirect(pipe_.at(gPipe), gu, batch_, boff_["ind"]);
@@ -2840,17 +2842,20 @@ void Model::qwen4_layer_decode_batch(uint32_t i, const std::vector<BatchSlotRef>
     GemvI8BPush gsg{addr(sgw.core), R("recd"), addr(sgw.outputScale), R("gus"), H, 2 * F, Rec4k, 2 * F};
     gpu_.dispatch(i8Bt, gsg, (2 * F + 3) / 4);
     gpu_.barrier();
+    stamp("moe.gateup");
     Exl3QuantPush qd{R("gu"), addr(dw.suh), R("rexp"), 0, R("rece"), F, 2 * F, Rec4k, 0};
     gpu_.dispatch(pipe_.at(q512), qd, Tn * bE);
     QuantPush qsd{R("gus"), sdw.rotated ? addr(sdw.signs) : 0ull, sdSi, 0, 0, 0, R("recd"), F, 2 * F, 0, 0, Rec4k};
     gpu_.dispatch(pipe_["quant_swiglu_512"], qsd, Tn);
     gpu_.barrier();
+    stamp("moe.quant2");
     Exl3GemvBPush dn{addr(dw.core), R("rece"), addr(dw.svh), R("yd"), R("actExp"), R("cnt"), R("off"),
                      F, H, dStrideB, Rec4k, H, 0u, Tn};
     gpu_.dispatch_indirect(pipe_.at(dPipe), dn, batch_, boff_["ind"] + 12);
     GemvI8BPush gsd{addr(sdw.core), R("recd"), addr(sdw.outputScale), R("ys"), F, H, Rec4k, H};
     gpu_.dispatch(i8Bt, gsd, (H + 3) / 4);
     gpu_.barrier();
+    stamp("moe.down");
   }
   HcCombinePush hc2{R("res"), R("yd"), R("ys"), R("wts"), R("pos"), R("hc_inj"), nextNormW, R("xn"),
                     nextNormW ? R("recd") : 0ull, H, bE, nextNormW ? Rec8k : 0u, c.eps};

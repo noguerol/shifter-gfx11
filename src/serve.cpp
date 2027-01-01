@@ -170,6 +170,8 @@ int serve_stdio(Model &m) {
         if (!ok) {
           reply({{"ok", false}});
         } else {
+          if (auto tm = m.last_timing(); !tm.empty())
+            std::fprintf(stderr, "decode_batch timing %s\n", json({{"batch", slots.size()}, {"ms", tm}}).dump().c_str());
           // Anti-looping fix: respect optional per-batch/per-slot sampling (temp/top_k/top_p/penalties)
           // instead of pure greedy argmax when running multi-slot concurrent agents.
           json toks = json::array();
