@@ -7,7 +7,7 @@ Reference guide for `serve.py` (OpenAI-compatible HTTP server) and `build/engine
 ## Joining a batch during decode
 
 Set `HX_MB_JOIN_SHORT=1` to recheck the prefill queue after a decode
-round when a prompt that fits in one prefill chunk is waiting. The default
+round if a prompt is waiting and all live prompts fit in one chunk each. The default
 is off. A queued prompt needs a free slot to trigger this early return.
 Admission checks and prefill order are unchanged. This can reduce time to
 first token for simultaneous requests at the cost of longer gaps between

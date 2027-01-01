@@ -9,13 +9,15 @@ import serve  # noqa: E402
 
 
 class JoinShortTest(unittest.TestCase):
-    def burst(self, state, length=64, free=True, cancel=False, enabled=True):
+    def burst(self, state, length=64, free=True, cancel=False, enabled=True, background=0):
         e = mock.Mock()
         e._mb_cond = threading.Condition()
         e._mb_free = [2] if free else []
         e._mb_chunk = 512
-        active = dict(state="decode", cancel=False)
+        active = dict(state="decode", cancel=False, prompt=range(72))
         e._mb_reqs = {1: active}
+        if background:
+            e._mb_reqs[3] = dict(state="prefill", cancel=False, prompt=range(background))
 
         def arrive(decoding):
             e._mb_reqs[2] = dict(state=state, cancel=cancel, prompt=range(length))
@@ -35,3 +37,8 @@ class JoinShortTest(unittest.TestCase):
         self.assertEqual(self.burst("prefill", 513), 5)
         self.assertEqual(self.burst("queued", cancel=True), 5)
         self.assertEqual(self.burst("prefill_init", enabled=False), 5)
+
+    def test_keep_decode_budget_with_background_prefill(self):
+        for size in (4096, 41458):
+            self.assertEqual(self.burst("queued", background=size), 5)
+            self.assertEqual(self.burst("prefill_init", background=size), 5)

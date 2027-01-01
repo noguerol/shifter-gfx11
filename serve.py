@@ -1839,16 +1839,17 @@ class Engine:
             with self._mb_cond:
                 decoding = [r for r in self._mb_reqs.values()
                             if r["state"] == "decode" and not r["cancel"]]
-                # Give active decoders at least one round before yielding to a
-                # waiting one-chunk prompt. Admission stays in the outer loop.
-                if MB_JOIN_SHORT and any(
-                    not r["cancel"] and (
-                        r["state"] in ("prefill_init", "prefill")
-                        or (r["state"] == "queued" and self._mb_free)
-                    ) and len(r["prompt"]) <= min(self._mb_chunk, MB_LONG_PROMPT_TOKENS)
-                    for r in self._mb_reqs.values()
-                ):
-                    break
+                if MB_JOIN_SHORT:
+                    # Only shorten bursts for a group of one-chunk requests.
+                    # A queued request may be blocked by long-context admission
+                    # even with a free slot. Keep the decode budget in that case.
+                    limit = min(self._mb_chunk, MB_LONG_PROMPT_TOKENS)
+                    live = [r for r in self._mb_reqs.values() if not r["cancel"]]
+                    if (all(len(r["prompt"]) <= limit for r in live)
+                            and any(r["state"] in ("prefill_init", "prefill")
+                                    or (r["state"] == "queued" and self._mb_free)
+                                    for r in live)):
+                        break
             if budget_s <= 0.0 or decode_s >= budget_s:
                 break
         return rounds
