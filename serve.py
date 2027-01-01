@@ -1660,7 +1660,7 @@ class Engine:
             self.call(op="select_slot", slot=r["slot"])
             if not r.get("began"):
                 self.call(op="feed", ids=[r["cur"]])
-                self.call(op="begin", stop=list(self.eos), **r["sampling"])
+                self.call(op="begin", stop=list(self.eos), resume_batch_seen=r["emitted"] > 0, **r["sampling"])
                 r["began"] = True
             if self.spec_k > 0 and (r["limit"] - r["emitted"]) >= 2:
                 msg = self.call(op="next_spec", max=r["limit"] - r["emitted"])
@@ -1694,7 +1694,7 @@ class Engine:
         re-feed the last emitted token and silently drop the pending one.
         """
         try:
-            msg = self.call(op="take_pending")
+            msg = self.call(op="take_pending", save_batch_seen=True)
             if not msg.get("ok"):
                 raise RuntimeError(f"take_pending failed: {msg}")
             tok = msg["tok"]
@@ -1702,7 +1702,7 @@ class Engine:
             r["cur"] = tok
             r["began"] = False
             r["single_proto"] = False
-            r["mb_seen_reset"] = True
+            r["mb_seen_reset"] = not msg.get("batch_seen_saved", False)
             r["q"].put(("tok", tok))
             if tok in self.eos or r["emitted"] >= r["limit"]:
                 self._mb_retire(r)

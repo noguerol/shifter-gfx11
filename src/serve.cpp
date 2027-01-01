@@ -78,6 +78,7 @@ int serve_stdio(Model &m) {
   std::mt19937_64 rng(0x5eed);
   SampleParams sp;
   std::unordered_set<uint32_t> stop, seen;
+  std::unordered_map<int32_t, std::unordered_set<uint32_t>> slotSeen;
   std::optional<uint32_t> pendingTok;
   // shifter-gfx11: reuse verification rows and optional exact suffix proposals.
   std::vector<std::vector<float>> tlogits;
@@ -174,7 +175,6 @@ int serve_stdio(Model &m) {
           // instead of pure greedy argmax when running multi-slot concurrent agents.
           json toks = json::array();
           bool hasSampling = r.contains("sampling") && r["sampling"].is_array() && r["sampling"].size() == logits.size();
-          static std::unordered_map<int32_t, std::unordered_set<uint32_t>> slotSeen;
           for (size_t bi = 0; bi < logits.size(); ++bi) {
             auto &row = logits[bi];
             if (hasSampling) {
@@ -224,7 +224,6 @@ int serve_stdio(Model &m) {
           };
           const size_t B = slots.size();
           bool hasSampling = r.contains("sampling") && r["sampling"].is_array() && r["sampling"].size() == B;
-          static std::unordered_map<int32_t, std::unordered_set<uint32_t>> specSlotSeen;
           std::vector<uint8_t> acc(B, 0);
           json toks = json::array();
           json accepted = json::array();
@@ -238,7 +237,7 @@ int serve_stdio(Model &m) {
               bsp.minP = sj.value("min_p", 0.0f);
               bsp.presence = sj.value("presence_penalty", 0.0f);
               bsp.repetition = sj.value("repetition_penalty", 1.0f);
-              auto &sSet = specSlotSeen[slots[b]];
+              auto &sSet = slotSeen[slots[b]];
               if (sj.value("reset_seen", false)) sSet.clear();
               // Exact rejection sampling for deterministic draft d:
               // P(chosen == d) == p_target(d); P(chosen | chosen != d) == renormalized p_target \ {d}.
@@ -295,13 +294,12 @@ int serve_stdio(Model &m) {
           const size_t B = slots.size();
           const size_t K = drafts[0].size();
           bool hasSampling = r.contains("sampling") && r["sampling"].is_array() && r["sampling"].size() == B;
-          static std::unordered_map<int32_t, std::unordered_set<uint32_t>> specKSeen;
           std::vector<uint32_t> keep(B, 1u);
           json toks = json::array();
           json keeps = json::array();
           for (size_t b = 0; b < B; ++b) {
             SampleParams bsp;
-            auto &sSet = specKSeen[slots[b]];
+            auto &sSet = slotSeen[slots[b]];
             if (hasSampling) {
               const auto &sj = r["sampling"][b];
               bsp.temperature = sj.value("temperature", 0.0f);
@@ -429,6 +427,8 @@ int serve_stdio(Model &m) {
           for (auto &t : r["stop"])
             stop.insert(t.get<uint32_t>());
         seen.clear();
+        if (r.value("resume_batch_seen", false))
+          seen.swap(slotSeen[m.active_slot()]);
         pendingTok.reset();
         streak = 0;
         reply({{"ok", true}});
@@ -709,7 +709,13 @@ int serve_stdio(Model &m) {
           tok = sample(logits, sp, rng, seen);
           seen.insert(tok);
         }
-        reply({{"ok", true}, {"tok", tok}, {"pending", wasPending}});
+        bool savedBatchSeen = r.value("save_batch_seen", false);
+        if (savedBatchSeen) {
+          seen.swap(slotSeen[m.active_slot()]);
+          seen.clear();
+        }
+        reply({{"ok", true}, {"tok", tok}, {"pending", wasPending},
+               {"batch_seen_saved", savedBatchSeen}});
       } else {
         reply({{"error", "unknown op " + op}});
       }

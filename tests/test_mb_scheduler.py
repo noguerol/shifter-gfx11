@@ -64,6 +64,7 @@ class SchedulingLoopEngine:
         self.batch_ids = []
         self.pending_tok = 700
         self.done_event = threading.Event()
+        self.calls = []
 
     def ensure_active_live(self):
         pass
@@ -99,6 +100,7 @@ class SchedulingLoopEngine:
         return n * 7040
 
     def call(self, **kw):
+        self.calls.append(dict(kw))
         op = kw.get("op")
         if op == "select_slot":
             return {"slot": kw.get("slot", 0)}
@@ -121,7 +123,7 @@ class SchedulingLoopEngine:
             self.take_pending_calls += 1
             tok = self.pending_tok
             self.pending_tok += 1
-            return {"ok": True, "tok": tok, "pending": True}
+            return {"ok": True, "tok": tok, "pending": True, "batch_seen_saved": kw.get("save_batch_seen", False)}
         if op == "next":
             self.decode_calls += 1
             return {"tok": 200, "consumed": True}
@@ -250,15 +252,44 @@ class MBSchedulerTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"HX_BATCH_SPEC": "0"}):
             e._mb_decode_once(list(e._mb_reqs.values()))
         self.assertEqual(e.take_pending_calls, 1)
+        self.assertIn({"op": "take_pending", "save_batch_seen": True}, e.calls)
         self.assertEqual(e.batch_ids, [700, 5])
         r1 = e._mb_reqs[1]
         self.assertEqual((r1["emitted"], r1["cur"]), (3, 200))
         self.assertFalse(r1["single_proto"])
         self.assertFalse(r1["began"])
+        batch_call = next(c for c in e.calls if c.get("op") == "decode_batch")
+        self.assertEqual([item["reset_seen"] for item in batch_call["sampling"]],
+                         [False, True])
         self.assertEqual(r1["q"].get_nowait(), ("tok", 700))
         self.assertEqual(r1["q"].get_nowait(), ("tok", 200))
         self.assertEqual(e._mb_reqs[2]["q"].get_nowait(), ("tok", 201))
         self.assertEqual(e._mb_reqs[2]["emitted"], 1)
+
+    def test_begin_resumes_seen_only_for_emitted_request(self):
+        e = SchedulingLoopEngine()
+        base = {"id": 4, "slot": 0, "state": "decode", "cur": 5, "limit": 5,
+                "sampling": {}, "q": queue.Queue(), "cancel": False}
+        e._mb_decode_single(dict(base, emitted=0, began=False))
+        e._mb_decode_single(dict(base, emitted=2, began=False))
+        begins = [c for c in e.calls if c.get("op") == "begin"]
+        self.assertEqual([c["resume_batch_seen"] for c in begins], [False, True])
+
+    def test_handoff_falls_back_to_reset_for_old_worker(self):
+        e = SchedulingLoopEngine()
+        original_call = e.call
+        def old_worker_call(**kw):
+            msg = original_call(**kw)
+            if kw.get("op") == "take_pending":
+                msg.pop("batch_seen_saved", None)
+            return msg
+        e.call = old_worker_call
+        r = {"id": 1, "slot": 0, "state": "decode", "cur": 200, "limit": 10,
+             "emitted": 1, "sampling": {}, "q": queue.Queue(), "cancel": False,
+             "began": True, "single_proto": True}
+        e._mb_handoff_single_to_batch(r)
+        self.assertTrue(r["mb_seen_reset"])
+        self.assertIn({"op": "take_pending", "save_batch_seen": True}, e.calls)
 
     def test_handoff_stop_token_retires_before_batch(self):
         e = SchedulingLoopEngine()
