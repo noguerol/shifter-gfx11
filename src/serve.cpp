@@ -431,7 +431,13 @@ int serve_stdio(Model &m) {
         seen.clear();
         pendingTok.reset();
         streak = 0;
-        reply({{"ok", true}});
+        json beginReply = {{"ok", true}};
+        if (r.value("early_first", false) && !m.current_logits().empty()) {
+          // next or next_spec consumes this exact draw and updates seen once.
+          pendingTok = sample(m.current_logits(), sp, rng, seen);
+          beginReply["first_tok"] = *pendingTok;
+        }
+        reply(beginReply);
       } else if (op == "next") {
         const auto &logits = m.current_logits();
         if (logits.empty())

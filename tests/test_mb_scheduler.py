@@ -64,6 +64,9 @@ class SchedulingLoopEngine:
         self.batch_ids = []
         self.pending_tok = 700
         self.done_event = threading.Event()
+        self.op_order = []
+        self.begin_reply = {"ok": True}
+        self.next_reply = {"tok": 200, "consumed": True}
 
     def ensure_active_live(self):
         pass
@@ -100,6 +103,7 @@ class SchedulingLoopEngine:
 
     def call(self, **kw):
         op = kw.get("op")
+        self.op_order.append(op)
         if op == "select_slot":
             return {"slot": kw.get("slot", 0)}
         if op == "feed":
@@ -108,7 +112,8 @@ class SchedulingLoopEngine:
                 self.prefill_feeds += 1
             return {"ok": True}
         if op == "begin":
-            return {"ok": True}
+            self.begin_kwargs = dict(kw)
+            return self.begin_reply
         if op == "next_spec":
             self.next_spec_calls += 1
             self.decode_calls += 1
@@ -124,7 +129,7 @@ class SchedulingLoopEngine:
             return {"ok": True, "tok": tok, "pending": True}
         if op == "next":
             self.decode_calls += 1
-            return {"tok": 200, "consumed": True}
+            return self.next_reply
         if op == "decode_batch":
             self.decode_calls += 1
             self.batch_ids = list(kw.get("ids", []))
@@ -282,6 +287,107 @@ class MBSchedulerTest(unittest.TestCase):
         self.assertEqual(e.batch_ids, [])
         self.assertEqual(e.next_spec_calls, 1)
         self.assertEqual(q2.get_nowait(), ("tok", 200))
+
+class EarlyFirstTests(unittest.TestCase):
+    def test_early_first_is_queued_before_next_without_duplicate_including_zero(self):
+        e = SchedulingLoopEngine()
+        e.spec_k = 0
+        e.begin_reply = {"ok": True, "first_tok": 0}
+        e.next_reply = {"tok": 0, "consumed": True}
+        e._mb_retire = lambda r: self.fail("unexpected retirement")
+        r = {"id": 1, "slot": 0, "cur": 1, "limit": 4, "emitted": 0,
+             "sampling": {}, "began": False, "q": queue.Queue()}
+        with mock.patch.dict(os.environ, {"HX_MB_EARLY_FIRST": "1"}):
+            e._mb_decode_single(r)
+        self.assertEqual(e.op_order[:4], ["select_slot", "feed", "begin", "next"])
+        self.assertTrue(e.begin_kwargs["early_first"])
+        self.assertEqual(r["q"].get_nowait(), ("tok", 0))
+        self.assertTrue(r["q"].empty())
+        self.assertEqual(r["emitted"], 1)
+
+    def test_early_first_limit_eos_malformed_and_resume(self):
+        for tok, limit, consumed in ((0, 1, True), (999, 4, False)):
+            e = SchedulingLoopEngine()
+            e.spec_k = 0
+            e.begin_reply = {"ok": True, "first_tok": tok}
+            e.next_reply = {"tok": tok, "consumed": consumed}
+            retired = []
+            e._mb_retire = lambda r: retired.append(r)
+            r = {"id": 1, "slot": 0, "cur": 1, "limit": limit, "emitted": 0,
+                 "sampling": {}, "began": False, "q": queue.Queue()}
+            with mock.patch.dict(os.environ, {"HX_MB_EARLY_FIRST": "1"}):
+                e._mb_decode_single(r)
+            self.assertEqual(len(retired), 1)
+            self.assertEqual(r["emitted"], 1)
+            self.assertEqual(r["q"].get_nowait(), ("tok", tok))
+            self.assertTrue(r["q"].empty())
+
+        e = SchedulingLoopEngine()
+        e.begin_reply = {"ok": True, "first_tok": "bad"}
+        r = {"id": 1, "slot": 0, "cur": 1, "limit": 4, "emitted": 0,
+             "sampling": {}, "began": False, "q": queue.Queue()}
+        with mock.patch.dict(os.environ, {"HX_MB_EARLY_FIRST": "1"}):
+            e._mb_decode_single(r)
+        self.assertEqual(r["q"].get_nowait()[0], "err")
+
+        e = SchedulingLoopEngine()
+        e.spec_k = 0
+        r = {"id": 1, "slot": 0, "cur": 1, "limit": 4, "emitted": 1,
+             "sampling": {}, "began": True, "q": queue.Queue()}
+        e._mb_decode_single(r)
+        self.assertNotIn("begin", e.op_order)
+        self.assertEqual(r["q"].get_nowait(), ("tok", 200))
+
+    def test_early_first_mismatch_errors_and_old_worker_and_flag_off(self):
+        e = SchedulingLoopEngine()
+        e.spec_k = 0
+        e.begin_reply = {"ok": True, "first_tok": 7}
+        e.next_reply = {"tok": 8, "consumed": True}
+        r = {"id": 1, "slot": 0, "cur": 1, "limit": 4, "emitted": 0,
+             "sampling": {}, "began": False, "q": queue.Queue()}
+        with mock.patch.dict(os.environ, {"HX_MB_EARLY_FIRST": "1"}):
+            e._mb_decode_single(r)
+        self.assertEqual(r["q"].get_nowait(), ("tok", 7))
+        self.assertEqual(r["q"].get_nowait()[0], "err")
+
+        e = SchedulingLoopEngine()
+        e.spec_k = 0
+        e.begin_reply = {"ok": True}
+        r = {"id": 1, "slot": 0, "cur": 1, "limit": 4, "emitted": 0,
+             "sampling": {}, "began": False, "q": queue.Queue()}
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("HX_MB_EARLY_FIRST", None)
+            e._mb_decode_single(r)
+        self.assertNotIn("early_first", e.begin_kwargs)
+        self.assertEqual(r["q"].get_nowait(), ("tok", 200))
+
+
+
+    def test_spec_confirmation_and_fallback(self):
+        for first, tokens, emitted in ((200, [200, 201], 0), (200, [], 0),
+                                       (None, [200], 0), (None, [200], 1)):
+            with self.subTest(first=first, tokens=tokens, emitted=emitted):
+                e = SchedulingLoopEngine()
+                r = dict(id=1, slot=0, cur=5, limit=4, emitted=emitted, sampling={}, q=queue.Queue())
+                if first is not None:
+                    e.begin_reply["first_tok"] = first
+                original = e.call
+                def call(**kw):
+                    if kw["op"] == "next_spec":
+                        self.assertEqual(list(r["q"].queue), [] if first is None else [("tok", first)])
+                        return {"toks": tokens, "consumed": [True] * len(tokens)}
+                    return original(**kw)
+                e.call = call
+                with mock.patch.dict(os.environ, {"HX_MB_EARLY_FIRST": "1"}):
+                    e._mb_decode_single(r)
+                self.assertEqual(e.begin_kwargs.get("early_first", False), emitted == 0)
+                if tokens:
+                    self.assertEqual(list(r["q"].queue), [("tok", t) for t in tokens])
+                    self.assertEqual(r["emitted"], emitted + len(tokens))
+                    self.assertTrue(r["single_proto"])
+                else:
+                    self.assertEqual([k for k, _ in r["q"].queue], ["tok", "err"])
+
 
 if __name__ == "__main__":
     unittest.main()

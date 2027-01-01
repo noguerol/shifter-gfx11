@@ -1658,25 +1658,45 @@ class Engine:
         """Decode one multi-batch request through the single-slot speculative path."""
         try:
             self.call(op="select_slot", slot=r["slot"])
+            early_tok = None
             if not r.get("began"):
                 self.call(op="feed", ids=[r["cur"]])
-                self.call(op="begin", stop=list(self.eos), **r["sampling"])
+                begin_kw = dict(r["sampling"])
+                if r["emitted"] == 0 and os.environ.get("HX_MB_EARLY_FIRST") == "1":
+                    begin_kw["early_first"] = True
+                begin_msg = self.call(op="begin", stop=list(self.eos), **begin_kw)
                 r["began"] = True
+                if begin_kw.get("early_first") and "first_tok" in begin_msg:
+                    early_tok = begin_msg["first_tok"]
+                    if isinstance(early_tok, bool) or not isinstance(early_tok, int) or early_tok < 0:
+                        raise ValueError("malformed begin first_tok")
+                    r["q"].put(("tok", early_tok))
             if self.spec_k > 0 and (r["limit"] - r["emitted"]) >= 2:
                 msg = self.call(op="next_spec", max=r["limit"] - r["emitted"])
+                if early_tok is not None and (not msg["toks"] or len(msg["toks"]) != len(msg["consumed"])):
+                    raise ValueError("missing or malformed early token confirmation")
                 for tok, c in zip(msg["toks"], msg["consumed"]):
+                    if early_tok is not None:
+                        if type(tok) is not int or tok != early_tok:
+                            raise ValueError("begin first_tok mismatch")
+                        early_tok = None
+                    else:
+                        r["q"].put(("tok", tok))
                     r["emitted"] += 1
                     r["cur"] = tok
-                    r["q"].put(("tok", tok))
                     if (not c) or (tok in self.eos) or (r["emitted"] >= r["limit"]):
                         self._mb_retire(r)
                         return
             else:
                 msg = self.call(op="next")
                 tok = msg["tok"]
+                if early_tok is not None:
+                    if type(tok) is not int or tok != early_tok:
+                        raise ValueError("begin first_tok mismatch")
+                else:
+                    r["q"].put(("tok", tok))
                 r["emitted"] += 1
                 r["cur"] = tok
-                r["q"].put(("tok", tok))
                 if (not msg["consumed"]) or (tok in self.eos) or (r["emitted"] >= r["limit"]):
                     self._mb_retire(r)
                     return

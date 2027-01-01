@@ -336,3 +336,14 @@ build/engine --model models/Qwen3.6-35B-A3B-SQ4.gguf --ids 760,6511,314,9338,369
   - `ENGINE_DENSE_SQ=4` (or `5`): Quantize Qwen4 dense projections and shared experts for decode (`+15–30%` 1-tok decode, frees `~3 GB` on EXL3).
   - `ENGINE_MTP_VOCAB_FILE=<path>`: Override the MTP draft shortlist order with a custom token-ID file (e.g. `vocab/qwen4_mtp_it.txt`, see `docs/mtp-vocab.md`).
   - `ENGINE_NO_WMMA=1`: Force the non-WMMA RDNA2 Wave32 fallback path on RDNA3 GPUs (automatically selected on GPUs without `VK_KHR_cooperative_matrix`, such as Radeon 680M / `gfx1033`).
+
+## Early first token in multi-batch mode
+
+Set `HX_MB_EARLY_FIRST=1` to queue the first sampled token while the worker
+runs the first single-slot decode or speculative verification. The default is
+off. A worker supporting `begin.early_first` returns the sampled `first_tok`
+and keeps it pending for the immediately following `next` or `next_spec`.
+The scheduler checks that confirmation and emits the token once. Older workers
+omit the field and use the usual path. A stream may already contain the first
+token if the following worker call fails. This changes delivery latency only.
+It does not reduce verification work or change prefill boundaries.
