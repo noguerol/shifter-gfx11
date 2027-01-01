@@ -62,6 +62,7 @@ PIN_MAX_TOKENS = 32768 # cap pinned KV VRAM (~640 MiB max per slot)
 # model+state is ~15.8 GiB at default chunk=2048; each active slot also commits KV/QSA slabs as it grows.
 # A single long context is allowed (exclusive), while concurrent multi-batch slots
 # stay within a bounded token budget and are freed when the batch becomes idle.
+MB_JOIN_SHORT = os.environ.get("HX_MB_JOIN_SHORT", "0") == "1"
 MB_LONG_PROMPT_TOKENS = int(os.environ.get("HX_MB_LONG_PROMPT_TOKENS", "32768"))
 MB_MAX_ACTIVE_TOKENS = int(os.environ.get("HX_MB_MAX_ACTIVE_TOKENS", "150000"))
 MB_OUTPUT_RESERVE = int(os.environ.get("HX_MB_OUTPUT_RESERVE", "8192"))
@@ -1838,6 +1839,16 @@ class Engine:
             with self._mb_cond:
                 decoding = [r for r in self._mb_reqs.values()
                             if r["state"] == "decode" and not r["cancel"]]
+                # Give active decoders at least one round before yielding to a
+                # waiting one-chunk prompt. Admission stays in the outer loop.
+                if MB_JOIN_SHORT and any(
+                    not r["cancel"] and (
+                        r["state"] in ("prefill_init", "prefill")
+                        or (r["state"] == "queued" and self._mb_free)
+                    ) and len(r["prompt"]) <= min(self._mb_chunk, MB_LONG_PROMPT_TOKENS)
+                    for r in self._mb_reqs.values()
+                ):
+                    break
             if budget_s <= 0.0 or decode_s >= budget_s:
                 break
         return rounds

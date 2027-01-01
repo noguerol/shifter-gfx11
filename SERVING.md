@@ -4,6 +4,15 @@ Reference guide for `serve.py` (OpenAI-compatible HTTP server) and `build/engine
 
 ---
 
+## Joining a batch during decode
+
+Set `HX_MB_JOIN_SHORT=1` to recheck the prefill queue after a decode
+round when a prompt that fits in one prefill chunk is waiting. The default
+is off. A queued prompt needs a free slot to trigger this early return.
+Admission checks and prefill order are unchanged. This can reduce time to
+first token for simultaneous requests at the cost of longer gaps between
+early tokens for the first client. Long prompts keep the normal decode budget.
+
 ## Supported model IDs and defaults
 
 `serve.py` auto-detects the GGUF or EXL3 safetensors architecture, embedded/local tokenizer, Jinja chat template, EOS tokens, and tool-call / reasoning-tag parsers:
