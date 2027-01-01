@@ -280,7 +280,7 @@ void Model::qwen4_init(const std::filesystem::path &spv) {
     pipe_["exl3_qgu_s_r1"] = mk("exl3_quant_gu", sizeof(Exl3QuantGuPush), {0u, 0u, 1u});
     pipe_["exl3_qgu_t_h_r0"] = mk("exl3_quant_gu", sizeof(Exl3QuantGuPush), {1u, 1u, 0u});
     // EXL3 integer and half-integer trellis rates (key suffix "h").
-    for (uint32_t b : {2u, 3u, 4u, 5u, 8u}) {
+    for (uint32_t b : {2u, 3u, 4u, 5u, 6u, 8u}) {
       std::string sb = std::to_string(b);
       for (uint32_t hf : {0u, 1u}) {
         if (hf && b != 2u && b != 3u) continue;
@@ -295,7 +295,7 @@ void Model::qwen4_init(const std::filesystem::path &spv) {
         }
       }
     }
-    for (uint32_t b : {2u, 3u, 4u}) {
+    for (uint32_t b : {2u, 3u, 4u, 6u}) {
       for (uint32_t hf : {0u, 1u}) {
         if (hf && b != 2u && b != 3u) continue;
       std::string sb = std::to_string(b) + (hf ? "h" : "");

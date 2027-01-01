@@ -29,6 +29,7 @@ const uint TILE_U32 = (HALF != 0u) ? (8u * BITS + 4u) : ((BITS == 2u) ? 16u : 8u
 shared uint s_tile[4][160];  // used only for BITS == 5
 shared float s_red[4][128];
 
+
 void decode_b4_i8(uint b, uint shuf4, out int q0, out int q1) {
   uint a = subgroupShuffle(b, shuf4);
   uint s = (b >> 20u) | (a << 12u);
@@ -222,6 +223,20 @@ void main() {
             }
           }
         }
+      } else if (BITS == 6u) {
+        [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) {
+          uint64_t bits6 = exl3_lane6(rowTileBase + uint64_t(ni * TILE_U32) * 4u, lane);
+          int q0 = decode_mul1_i8_quad(exl3_sym6(bits6, 0u), exl3_sym6(bits6, 1u), exl3_sym6(bits6, 2u), exl3_sym6(bits6, 3u));
+          int q1 = decode_mul1_i8_quad(exl3_sym6(bits6, 4u), exl3_sym6(bits6, 5u), exl3_sym6(bits6, 6u), exl3_sym6(bits6, 7u));
+          [[unroll]] for (uint t = 0u; t < MAX_T; ++t) {
+            acc1[t][ni].x += dotPacked4x8EXT(q0, a1p[t]);
+            acc1[t][ni].y += dotPacked4x8EXT(q1, a1p[t]);
+            if (RESIDUAL != 0u) {
+              acc2[t][ni].x += dotPacked4x8EXT(q0, a2p[t]);
+              acc2[t][ni].y += dotPacked4x8EXT(q1, a2p[t]);
+            }
+          }
+        }
       } else if (BITS == 4u) {
         U32 Tbuf = U32(rowTileBase);
         uint tb[TILES_W];
@@ -402,6 +417,28 @@ void main() {
                         + dotPacked4x8EXT(p6, s2_2) + dotPacked4x8EXT(p7, s2_3);
           }
         }
+      } else if (BITS == 6u) {
+        [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) {
+          uint64_t bits6 = exl3_lane6(rowTileBase + uint64_t(ni * TILE_U32) * 4u, lane);
+          int p0 = int(mul1_hash(exl3_sym6(bits6, 0u)) ^ 0x80808080u);
+          int p1 = int(mul1_hash(exl3_sym6(bits6, 1u)) ^ 0x80808080u);
+          int p2 = int(mul1_hash(exl3_sym6(bits6, 2u)) ^ 0x80808080u);
+          int p3 = int(mul1_hash(exl3_sym6(bits6, 3u)) ^ 0x80808080u);
+          int p4 = int(mul1_hash(exl3_sym6(bits6, 4u)) ^ 0x80808080u);
+          int p5 = int(mul1_hash(exl3_sym6(bits6, 5u)) ^ 0x80808080u);
+          int p6 = int(mul1_hash(exl3_sym6(bits6, 6u)) ^ 0x80808080u);
+          int p7 = int(mul1_hash(exl3_sym6(bits6, 7u)) ^ 0x80808080u);
+          acc1[ni].x += dotPacked4x8EXT(p0, s1_0) + dotPacked4x8EXT(p1, s1_1)
+                      + dotPacked4x8EXT(p2, s1_2) + dotPacked4x8EXT(p3, s1_3);
+          acc1[ni].y += dotPacked4x8EXT(p4, s1_0) + dotPacked4x8EXT(p5, s1_1)
+                      + dotPacked4x8EXT(p6, s1_2) + dotPacked4x8EXT(p7, s1_3);
+          if (RESIDUAL != 0u) {
+            acc2[ni].x += dotPacked4x8EXT(p0, s2_0) + dotPacked4x8EXT(p1, s2_1)
+                        + dotPacked4x8EXT(p2, s2_2) + dotPacked4x8EXT(p3, s2_3);
+            acc2[ni].y += dotPacked4x8EXT(p4, s2_0) + dotPacked4x8EXT(p5, s2_1)
+                        + dotPacked4x8EXT(p6, s2_2) + dotPacked4x8EXT(p7, s2_3);
+          }
+        }
       } else if (BITS == 2u) {
         uint i1 = lane >> 1u;
         uint i0 = (i1 + 15u) & 15u;
@@ -516,6 +553,10 @@ void main() {
           uint t7 = uint(m7 >> h7s), t3 = uint(m3 >> h3s);
           w0 = (t3 >> (3u * BITS + 2u)) & 0xFFFFu; w1 = (t3 >> (2u * BITS + 1u)) & 0xFFFFu; w2 = (t3 >> (BITS + 1u)) & 0xFFFFu; w3 = t3 & 0xFFFFu;
           w4 = (t7 >> (3u * BITS + 2u)) & 0xFFFFu; w5 = (t7 >> (2u * BITS + 1u)) & 0xFFFFu; w6 = (t7 >> (BITS + 1u)) & 0xFFFFu; w7 = t7 & 0xFFFFu;
+        } else if (BITS == 6u) {
+          uint64_t bits6 = exl3_lane6(rowTileBase + uint64_t(ni * TILE_U32) * 4u, lane);
+          w0 = exl3_sym6(bits6, 0u); w1 = exl3_sym6(bits6, 1u); w2 = exl3_sym6(bits6, 2u); w3 = exl3_sym6(bits6, 3u);
+          w4 = exl3_sym6(bits6, 4u); w5 = exl3_sym6(bits6, 5u); w6 = exl3_sym6(bits6, 6u); w7 = exl3_sym6(bits6, 7u);
         } else if (BITS == 2u) {
           uint i1 = lane >> 1u;
           uint i0 = (i1 + 15u) & 15u;
@@ -691,6 +732,32 @@ void main() {
           int p5 = int(mul1_hash((t7 >> (2u * BITS + 1u)) & 0xFFFFu) ^ 0x80808080u);
           int p6 = int(mul1_hash((t7 >> (BITS + 1u)) & 0xFFFFu) ^ 0x80808080u);
           int p7 = int(mul1_hash(t7 & 0xFFFFu) ^ 0x80808080u);
+          [[unroll]] for (uint t = 0u; t < MAX_T; ++t) {
+            if (t < curT) {
+              acc1[t][ni].x += dotPacked4x8EXT(p0, s1[t][0]) + dotPacked4x8EXT(p1, s1[t][1])
+                             + dotPacked4x8EXT(p2, s1[t][2]) + dotPacked4x8EXT(p3, s1[t][3]);
+              acc1[t][ni].y += dotPacked4x8EXT(p4, s1[t][0]) + dotPacked4x8EXT(p5, s1[t][1])
+                             + dotPacked4x8EXT(p6, s1[t][2]) + dotPacked4x8EXT(p7, s1[t][3]);
+              if (RESIDUAL != 0u) {
+                acc2[t][ni].x += dotPacked4x8EXT(p0, s2[t][0]) + dotPacked4x8EXT(p1, s2[t][1])
+                               + dotPacked4x8EXT(p2, s2[t][2]) + dotPacked4x8EXT(p3, s2[t][3]);
+                acc2[t][ni].y += dotPacked4x8EXT(p4, s2[t][0]) + dotPacked4x8EXT(p5, s2[t][1])
+                               + dotPacked4x8EXT(p6, s2[t][2]) + dotPacked4x8EXT(p7, s2[t][3]);
+              }
+            }
+          }
+        }
+      } else if (BITS == 6u) {
+        [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) {
+          uint64_t bits6 = exl3_lane6(rowTileBase + uint64_t(ni * TILE_U32) * 4u, lane);
+          int p0 = int(mul1_hash(exl3_sym6(bits6, 0u)) ^ 0x80808080u);
+          int p1 = int(mul1_hash(exl3_sym6(bits6, 1u)) ^ 0x80808080u);
+          int p2 = int(mul1_hash(exl3_sym6(bits6, 2u)) ^ 0x80808080u);
+          int p3 = int(mul1_hash(exl3_sym6(bits6, 3u)) ^ 0x80808080u);
+          int p4 = int(mul1_hash(exl3_sym6(bits6, 4u)) ^ 0x80808080u);
+          int p5 = int(mul1_hash(exl3_sym6(bits6, 5u)) ^ 0x80808080u);
+          int p6 = int(mul1_hash(exl3_sym6(bits6, 6u)) ^ 0x80808080u);
+          int p7 = int(mul1_hash(exl3_sym6(bits6, 7u)) ^ 0x80808080u);
           [[unroll]] for (uint t = 0u; t < MAX_T; ++t) {
             if (t < curT) {
               acc1[t][ni].x += dotPacked4x8EXT(p0, s1[t][0]) + dotPacked4x8EXT(p1, s1[t][1])

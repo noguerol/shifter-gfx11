@@ -30,6 +30,7 @@ shared uint Ap[TM * KP_U32];
 shared float tokSc[TM];
 shared float tokBias[TM];
 
+
 void store_i8_quads(uint w0, uint w1, uint w2, uint w3,
                     uint w4, uint w5, uint w6, uint w7,
                     uint sg, uint lane, uint ktLocal) {
@@ -166,6 +167,11 @@ void main() {
         uint s = (b >> 20u) | (a << 12u);
         store_i8_quads((s >> 8u) & 0xFFFFu, (s >> 4u) & 0xFFFFu, s & 0xFFFFu, b >> 16u,
                        (b >> 12u) & 0xFFFFu, (b >> 8u) & 0xFFFFu, (b >> 4u) & 0xFFFFu, b & 0xFFFFu,
+                       sg, lane, kti);
+      } else if (BITS == 6u) {
+        uint64_t bits6 = exl3_lane6(wTileBase + uint64_t(kt + kti) * kTileStepBytes, lane);
+        store_i8_quads(exl3_sym6(bits6, 0u), exl3_sym6(bits6, 1u), exl3_sym6(bits6, 2u), exl3_sym6(bits6, 3u),
+                       exl3_sym6(bits6, 4u), exl3_sym6(bits6, 5u), exl3_sym6(bits6, 6u), exl3_sym6(bits6, 7u),
                        sg, lane, kti);
       } else if (BITS == 2u && HALF == 0u) {
         // Integer 2 bpw (exllamav3 dq8_aligned_2bits).

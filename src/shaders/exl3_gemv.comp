@@ -28,6 +28,7 @@ const uint TILE_U32 = (HALF != 0u) ? (8u * BITS + 4u) : ((BITS == 2u) ? 16u : 8u
 shared uint s_tile[4][160];
 shared float s_red[4][128];
 
+
 void acc_tile_dp4a(uint w0, uint w1, uint w2, uint w3,
                    uint w4, uint w5, uint w6, uint w7,
                    int s1_0, int s1_1, int s1_2, int s1_3,
@@ -189,6 +190,13 @@ void main() {
           (t >> 6u) & 0xFFFFu, (t >> 4u) & 0xFFFFu, (t >> 2u) & 0xFFFFu, t & 0xFFFFu,
           s1_0, s1_1, s1_2, s1_3, s2_0, s2_1, s2_2, s2_3, acc1[ni], acc2[ni]);
       }
+    } else if (BITS == 6u) {
+      [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) {
+        uint64_t bits6 = exl3_lane6(rowTileBase + uint64_t(ni * TILE_U32) * 4u, lane);
+        acc_tile_dp4a(exl3_sym6(bits6, 0u), exl3_sym6(bits6, 1u), exl3_sym6(bits6, 2u), exl3_sym6(bits6, 3u),
+                      exl3_sym6(bits6, 4u), exl3_sym6(bits6, 5u), exl3_sym6(bits6, 6u), exl3_sym6(bits6, 7u),
+                      s1_0, s1_1, s1_2, s1_3, s2_0, s2_1, s2_2, s2_3, acc1[ni], acc2[ni]);
+      }
     } else if (HALF != 0u) {
       U32 T = U32(rowTileBase);
       uint tw[TILES_W];
@@ -203,6 +211,7 @@ void main() {
           s1_0, s1_1, s1_2, s1_3, s2_0, s2_1, s2_2, s2_3, acc1[ni], acc2[ni]);
       }
     } else {
+      // 5 bits
       const uint GRPS = TILES_W / 4u;
       [[unroll]] for (uint grp = 0u; grp < GRPS; ++grp) {
         U32 T = U32(rowTileBase + uint64_t(grp * 4u * 40u) * 4u);
