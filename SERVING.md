@@ -80,6 +80,19 @@ With `mmproj-F16.gguf` (from [`unsloth/Qwen4-35B-A3B-GGUF`](https://huggingface.
 
 ---
 
+## Optional Qwen4 INT8 tile selection
+
+Set `HX_SHORT_I8_WIDE=1` before starting the engine to try the existing 128-row
+cooperative-matrix kernel for 24 through 64 rows when an INT8 linear projection
+expands the channel count (N > K), including GDN input. HC down and shared
+experts keep their usual kernels. The row count applies to each dispatch after
+prefix reuse and chunking. All other values preserve the default selection
+(128 rows and above). Devices without cooperative matrices keep their fallback.
+
+This is a hardware-dependent tradeoff. The wider kernel does extra padded work
+but pipelines outlier loads. Compare warm prefix hits with the same prompts
+and check output parity on the target device before enabling it.
+
 ## Prefill progress streaming (OpenAI SSE extension)
 
 When calling `POST /v1/chat/completions` with `"stream": true`, `serve.py` sends the initial `{"role": "assistant"}` chunk immediately and then emits periodic **prefill progress chunks** roughly every **`0.5` seconds** while prompt tokens are being prefilled (before the first generated token arrives).

@@ -126,6 +126,15 @@ bool q4_window_enabled() {
   return enabled;
 }
 
+bool q4_i8_wide(uint32_t rows, uint32_t k, uint32_t n) {
+  static const bool enabled = []() {
+    const char *e = std::getenv("HX_SHORT_I8_WIDE");
+    return e && std::strcmp(e, "1") == 0;
+  }();
+  // The larger tile's epilogue pipelines four outlier reads; opt in for short expanding projections.
+  return rows >= 128u || (enabled && n > k && rows >= 24u && rows <= 64u);
+}
+
 const char *q4_topk_key(uint32_t pools, uint32_t stride) {
   // Retain the four-register path up to 2048 pools. The windowed kernel
   // holds 64 scores per lane in two masks and reads padded vectors of four.
@@ -1451,7 +1460,7 @@ void Model::qwen4_linear(const std::string &name, uint64_t in, uint32_t T, uint6
   gpu_.dispatch(pipe_["outlier_gather"], ga, (N + 31u) / 32u, K / 32u);
   gpu_.barrier();
 
-  const bool use128 = gpu_.info().cooperativeMatrix && (T >= 128u);
+  const bool use128 = gpu_.info().cooperativeMatrix && q4_i8_wide(T, K, N);
   const std::string gp = use128
       ? (K > 4096u ? "gemm_i8_128_8k" : (outFp16 ? "gemm_i8_128_h" : "gemm_i8_128"))
       : (K > 4096u ? "gemm8_32_8k" : (outFp16 ? "gemm8_32_h" : "gemm8_32"));
