@@ -224,10 +224,22 @@ void main() {
           }
         }
       } else if (BITS == 6u) {
+        // Load both words for all tiles before the first cross-lane read.
+        U32 tile = U32(rowTileBase);
+        uint i = (lane * 3u) >> 1u;
+        uint a[TILES_W], b[TILES_W];
         [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) {
-          uint64_t bits6 = exl3_lane6(rowTileBase + uint64_t(ni * TILE_U32) * 4u, lane);
-          int q0 = decode_mul1_i8_quad(exl3_sym6(bits6, 0u), exl3_sym6(bits6, 1u), exl3_sym6(bits6, 2u), exl3_sym6(bits6, 3u));
-          int q1 = decode_mul1_i8_quad(exl3_sym6(bits6, 4u), exl3_sym6(bits6, 5u), exl3_sym6(bits6, 6u), exl3_sym6(bits6, 7u));
+          a[ni] = tile.v[ni * TILE_U32 + i];
+          b[ni] = tile.v[ni * TILE_U32 + i + 1u];
+        }
+        [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) {
+          // For even lanes the preceding lane supplies the high 16 bits.
+          // Lane 0 wraps to word 47 within its own 16x16 tile.
+          uint prev = subgroupShuffle(b[ni], shuf4);
+          uint hi = (lane & 1u) != 0u ? a[ni] : (prev << 16u) | (a[ni] >> 16u);
+          uint lo = (lane & 1u) != 0u ? b[ni] : (a[ni] << 16u) | (b[ni] >> 16u);
+          int q0 = decode_mul1_i8_quad(hi >> 10u, hi >> 4u, (hi << 2u) | (lo >> 30u), (hi << 8u) | (lo >> 24u));
+          int q1 = decode_mul1_i8_quad((hi << 14u) | (lo >> 18u), lo >> 12u, lo >> 6u, lo);
           [[unroll]] for (uint t = 0u; t < MAX_T; ++t) {
             acc1[t][ni].x += dotPacked4x8EXT(q0, a1p[t]);
             acc1[t][ni].y += dotPacked4x8EXT(q1, a1p[t]);

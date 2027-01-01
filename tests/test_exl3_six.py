@@ -23,6 +23,25 @@ class SixBitTrellisTest(unittest.TestCase):
             actual = [v for i in range(32) for v in lane_symbols(words, i)]
             self.assertEqual(expected, actual)
 
+    def test_fixed_batch_shuffle(self):
+        # The previous lane's second load supplies the prefix for each
+        # even lane. Each invocation must stay within its own 48-word tile.
+        rng = random.Random(606)
+        for _ in range(256):
+            words = [rng.getrandbits(32) for _ in range(48)]
+            for lane in range(32):
+                i = lane * 3 // 2
+                a, b = words[i], words[i + 1]
+                prev = words[((lane - 1) % 32) * 3 // 2 + 1]
+                hi, lo = a, b
+                if lane % 2 == 0:
+                    hi = ((prev << 16) | (a >> 16)) & 0xffffffff
+                    lo = ((a << 16) | (b >> 16)) & 0xffffffff
+                windows = [hi >> 10, hi >> 4, (hi << 2) | (lo >> 30),
+                           (hi << 8) | (lo >> 24), (hi << 14) | (lo >> 18),
+                           lo >> 12, lo >> 6, lo]
+                self.assertEqual([x & 65535 for x in windows], lane_symbols(words, lane))
+
     def test_shader_paths(self):
         src = Path(__file__).resolve().parents[1] / 'src'
         code = (src / 'qwen4.cpp').read_text()
@@ -30,8 +49,10 @@ class SixBitTrellisTest(unittest.TestCase):
         self.assertEqual(len(loops), 2)
         for line in loops:
             self.assertIn('6u', line)
-        for shader, count in [('gemv', 1), ('gemv_b', 4), ('gemm', 1), ('gemm_rdna2', 1)]:
+        for shader, count in [('gemv', 1), ('gemv_b', 3), ('gemm', 1), ('gemm_rdna2', 1)]:
             text = (src / 'shaders' / f'exl3_{shader}.comp').read_text()
             self.assertEqual(text.count('exl3_lane6('), count)
+            if shader == 'gemv_b':
+                self.assertIn('uint prev = subgroupShuffle(b[ni], shuf4)', text)
             if shader.startswith('gemm'):
                 self.assertIn('exl3_lane6(wTileBase + uint64_t(kt + kti) * kTileStepBytes', text)
