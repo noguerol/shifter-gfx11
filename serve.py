@@ -238,6 +238,30 @@ def _is_worker_input_error(message):
     return any(marker in message for marker in WORKER_INPUT_ERRORS)
 
 
+def _suffix_drafts(hist, cur_tok, max_k=3):
+    """Longest then most recent 2..4 token match with a known continuation."""
+    n = len(hist)
+    if n < 4:
+        return []
+    start = max(0, n - 4096)
+    # Search by the last token once. A candidate ending at n-1 has no draft.
+    # Only inspect preceding tokens within the original 4096-token window.
+    best, after = 1, 0
+    for end in range(n - 2, start, -1):
+        if hist[end] != cur_tok or hist[end - 1] != hist[-1]:
+            continue
+        length = 2
+        if end >= start + 2 and hist[end - 2] == hist[-2]:
+            length = 3
+            if end >= start + 3 and hist[end - 3] == hist[-3]:
+                length = 4
+        if length > best:
+            best, after = length, end + 1
+            if best == 4:
+                break
+    return hist[after:after + max_k] if after else []
+
+
 class Engine:
     """The C++ worker process and the token sequence its state holds."""
 
@@ -1741,19 +1765,6 @@ class Engine:
             )
             drafts = None
             if use_bspec:
-                def _suffix_drafts(hist, cur_tok, max_k=3):
-                    n = len(hist)
-                    if n < 4:
-                        return []
-                    start = max(0, n - 4096)
-                    for klen in (4, 3, 2):
-                        if n < klen:
-                            continue
-                        pat = hist[n - klen + 1:] + [cur_tok]
-                        for i in range(n - klen - 1, start - 1, -1):
-                            if hist[i:i + klen] == pat and (i + klen) < n:
-                                return hist[i + klen:min(n, i + klen + max_k)]
-                    return []
                 max_k_env = max(1, min(3, int(os.environ.get("HX_BATCH_SPEC_MAXK", "3"))))
                 dlists = [_suffix_drafts(r.get("history", []), r["cur"], max_k_env) for r in decoding]
                 # MS5: use K=2..3 on B=2 when both slots have strong multi-token suffix matches.
