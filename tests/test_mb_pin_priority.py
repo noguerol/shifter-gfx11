@@ -12,15 +12,15 @@ class BestPinTests(unittest.TestCase):
             2: {"tokens": prompt},
             3: {"tokens": prompt[:69] + [10]},
         }
-        self.assertEqual(serve._mb_best_pin(pinned, prompt), (1, 68))
+        self.assertEqual(serve._mb_priority_pin(pinned, prompt), (1, 68))
 
     def test_first_slot_wins_tie_and_empty_cases(self):
         prompt = ["a", "b", "c"]
         pinned = {"first": {"tokens": prompt[:2]}, "second": {"tokens": prompt[:2]}}
-        self.assertEqual(serve._mb_best_pin(pinned, prompt), ("first", 2))
-        self.assertEqual(serve._mb_best_pin({}, prompt), (None, 0))
-        self.assertEqual(serve._mb_best_pin({0: {"tokens": prompt}}, prompt), (None, 0))
-        self.assertEqual(serve._mb_best_pin({0: {}}, prompt), (None, 0))
+        self.assertEqual(serve._mb_priority_pin(pinned, prompt), ("first", 2))
+        self.assertEqual(serve._mb_priority_pin({}, prompt), (None, 0))
+        self.assertEqual(serve._mb_priority_pin({0: {"tokens": prompt}}, prompt), (None, 0))
+        self.assertEqual(serve._mb_priority_pin({0: {}}, prompt), (None, 0))
 
 
 class PickPrefillTests(unittest.TestCase):

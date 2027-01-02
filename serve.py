@@ -180,7 +180,7 @@ def _mb_reserved_tokens(req):
     return cur + want
 
 
-def _mb_best_pin(pinned, prompt):
+def _mb_priority_pin(pinned, prompt):
     """Return the first slot whose tokens are the longest proper prompt prefix."""
     best_slot, best_length = None, 0
     for slot, info in list(pinned.items()):
@@ -209,7 +209,7 @@ def _mb_pick_prefill(prefilling, pinned=None):
         work = len(record["prompt"]) - record["pos"]
         if (pinned is not None and record.get("state") == "prefill_init"
                 and len(record["prompt"]) <= 2048):
-            _, prefix = _mb_best_pin(pinned, record["prompt"])
+            _, prefix = _mb_priority_pin(pinned, record["prompt"])
             if prefix >= 64:
                 work = min(work, len(record["prompt"]) - prefix)
         return work
@@ -1573,7 +1573,17 @@ class Engine:
                             long_prompt = len(prompt) > MB_LONG_PROMPT_TOKENS
                             cache_pos = self._slot_match_len(slot, prompt)
                             # Reuse the longest matching pinned system/tools snapshot.
-                            best_pin, best_lcp = _mb_best_pin(self.pinned, prompt)
+                            best_pin, best_lcp = None, 0
+                            for ps, pinfo in list(self.pinned.items()):
+                                ptoks = pinfo.get("tokens", [])
+                                if len(ptoks) < len(prompt):
+                                    lcp = 0
+                                    mx = min(len(ptoks), len(prompt) - 1)
+                                    while lcp < mx and ptoks[lcp] == prompt[lcp]:
+                                        lcp += 1
+                                    if lcp == len(ptoks) and lcp > best_lcp:
+                                        best_lcp = lcp
+                                        best_pin = ps
                             if long_prompt:
                                 # Preserve parked slots/pins/sessions when they fit; evict
                                 # LRU caches only if the live heap/OS budget is short.
