@@ -38,13 +38,15 @@ const uint PB = 16u * PS; // 48 uvec4 per 16-key block per qt -> 384 uvec4 per q
 const float LOG2E = 1.4426950408889634;
 const float LN2   = 0.6931471805599453;
 
-// QP holds Q[NQ x RS] in Phase 1, then P^T[NQT][8 blocks][16 queries x PS] in Phase 2.
-const uint QP_SZ = (NQ * RS > NQT * 8u * PB) ? (NQ * RS) : (NQT * 8u * PB);
-shared uvec4 QP[QP_SZ];            // 16,896 B (BT=4) / 21,120 B (BT=5)
+// QP holds Q[(16*NQT) x RS] in Phase 1, then P^T[NQT][8 blocks][16 queries x PS] in Phase 2.
+// Each Q tile needs 16*RS = 528 uvec4 because coopMatLoad reads all 16 columns,
+// including padded query rows; this exceeds P's 8*PB = 384 uvec4 per tile.
+const uint QP_SZ = NQT * 16u * RS;
+shared uvec4 QP[QP_SZ];            // 16,896 B (BT=4) / 25,344 B (BT=5) / 33,792 B (BT=8)
 shared uvec4 KVw[8u][16u * KS];    // 10,240 B (private 1,280 B/wave; reused for max/sum reduction)
-shared float mOut[NQT][16u];       //    128 B (BT=4) / 192 B (BT=5)
-shared float lOut[NQT][16u];       //    128 B (BT=4) / 192 B (BT=5)
-                                   // Total <= 32 KB for all BT=2..5 (2 WGs/CU, 8-12 waves/SIMD).
+shared float mOut[NQT][16u];       //    128 B (BT=4) / 192 B (BT=5) / 256 B (BT=8)
+shared float lOut[NQT][16u];       //    128 B (BT=4) / 192 B (BT=5) / 256 B (BT=8)
+                                   // Total: 27,392 B (BT=4), 35,968 B (BT=5), 44,544 B (BT=8).
 
 void main() {
   uint kvh = gl_WorkGroupID.x, chunk = gl_WorkGroupID.y;
@@ -69,6 +71,9 @@ void main() {
                                            packHalf2x16(a1.xy), packHalf2x16(a1.zw));
       QP[qIdx * RS + qc * 2u + 1u] = uvec4(packHalf2x16(a2.xy), packHalf2x16(a2.zw),
                                            packHalf2x16(a3.xy), packHalf2x16(a3.zw));
+    } else {
+      QP[qIdx * RS + qc * 2u + 0u] = uvec4(0u);
+      QP[qIdx * RS + qc * 2u + 1u] = uvec4(0u);
     }
   }
   barrier(); // Barrier #1: Q is ready in QP.

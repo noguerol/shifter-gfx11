@@ -128,6 +128,15 @@ bool q4_window_enabled() {
   return enabled;
 }
 
+bool q4_i8_wide(uint32_t rows, uint32_t k, uint32_t n) {
+  static const bool enabled = []() {
+    const char *e = std::getenv("HX_SHORT_I8_WIDE");
+    return e && std::strcmp(e, "1") == 0;
+  }();
+  // The larger tile's epilogue pipelines four outlier reads; opt in for short expanding projections.
+  return rows >= 128u || (enabled && n > k && rows >= 24u && rows <= 64u);
+}
+
 const char *q4_topk_key(uint32_t pools, uint32_t stride) {
   // Retain the four-register path up to 2048 pools. The windowed kernel
   // holds 64 scores per lane in two masks and reads padded vectors of four.
@@ -1453,7 +1462,7 @@ void Model::qwen4_linear(const std::string &name, uint64_t in, uint32_t T, uint6
   gpu_.dispatch(pipe_["outlier_gather"], ga, (N + 31u) / 32u, K / 32u);
   gpu_.barrier();
 
-  const bool use128 = gpu_.info().cooperativeMatrix && (T >= 128u);
+  const bool use128 = gpu_.info().cooperativeMatrix && q4_i8_wide(T, K, N);
   const std::string gp = use128
       ? (K > 4096u ? "gemm_i8_128_8k" : (outFp16 ? "gemm_i8_128_h" : "gemm_i8_128"))
       : (K > 4096u ? "gemm8_32_8k" : (outFp16 ? "gemm8_32_h" : "gemm8_32"));
@@ -1680,12 +1689,18 @@ void Model::qwen4_record_qsa_layer(const std::string &p, uint32_t attnIdx, uint6
         gpu_.dispatch(pipe_["attn_merge"], mg, c.heads);
       } else {
         const uint32_t chunks = (maxPos + AttnChunk - 1) / AttnChunk;
-        if (gpu_.info().cooperativeMatrix) {
+        static const bool verifyPerRow = [] {
+          const char *value = std::getenv("HX_DENSE_VERIFY_PER_ROW");
+          return value && std::strcmp(value, "1") == 0;
+        }();
+        if (verifyPerRow) {
+          AttnPush at{R("q"), kc, vc, R("part"), c.heads, c.kvHeads, pos0 + 1u, opt_.capacity, chunks};
+          gpu_.dispatch(pipe_["attn_dec"], at, c.kvHeads, chunks, T);
+        } else if (gpu_.info().cooperativeMatrix) {
           AttnPush at{R("q"), kc, vc, R("part"), c.heads, c.kvHeads, pos0, opt_.capacity, chunks};
           gpu_.dispatch(pipe_.at("attn_dec_b" + std::to_string(T)), at, c.kvHeads, chunks);
         } else {
-          // RDNA2: one attn_dec dispatch per verify token. chunksT <= chunks so
-          // attn_dec.comp:108 (p.n - chunk*CHUNK) never underflows.
+          // RDNA2 default: dispatch only the visible chunks for each token.
           for (uint32_t t = 0; t < T; ++t) {
             const uint32_t nt = pos0 + t + 1;
             const uint32_t chunksT = (nt + AttnChunk - 1) / AttnChunk;
@@ -2813,11 +2828,12 @@ void Model::qwen4_layer_decode_batch(uint32_t i, const std::vector<BatchSlotRef>
   gpu_.barrier();
   const uint32_t gxGu = isExl3Moe ? (F / 128u) : ((2 * F) / 4);
   const uint32_t gxDn = isExl3Moe ? (H / 128u) : (H / 8);
+  stamp("router");
   GroupSmallPush gr{R("sel"), R("cnt"), R("off"), R("rtok"), R("rexp"), R("pos"), R("actExp"),
                     R("ind"), Tn, bE, c.experts, gxGu, gxDn};
   gpu_.dispatch(pipe_["group_small"], gr, 1);
   gpu_.barrier();
-  stamp("router");
+  stamp("moe.group");
 
   if (isExl3Moe) {
     const sq::Weight &uw = ck_.weight(p + "moe.experts.0.up");
@@ -2842,6 +2858,7 @@ void Model::qwen4_layer_decode_batch(uint32_t i, const std::vector<BatchSlotRef>
     Exl3QuantGuPush qg{R("cur"), addr(gw.suh), addr(uw.suh), R("rexp"), R("rtok"), receG, receU, H, bE, H, Rec4k};
     gpu_.dispatch(pipe_.at(qgu), qg, Tn * bE);
     gpu_.barrier();
+    stamp("moe.quant1");
     Exl3GemvBPush gu{addr(gw.core), receG, addr(gw.svh), R("gu"), R("actExp"), R("cnt"), R("off"),
                      H, F, gStrideB, Rec4k, 2 * F, 0u, Tn};
     gpu_.dispatch_indirect(pipe_.at(gPipe), gu, batch_, boff_["ind"]);
@@ -2851,17 +2868,20 @@ void Model::qwen4_layer_decode_batch(uint32_t i, const std::vector<BatchSlotRef>
     GemvI8BPush gsg{addr(sgw.core), R("recd"), addr(sgw.outputScale), R("gus"), H, 2 * F, Rec4k, 2 * F};
     gpu_.dispatch(i8Bt, gsg, (2 * F + 3) / 4);
     gpu_.barrier();
+    stamp("moe.gateup");
     Exl3QuantPush qd{R("gu"), addr(dw.suh), R("rexp"), 0, R("rece"), F, 2 * F, Rec4k, 0};
     gpu_.dispatch(pipe_.at(q512), qd, Tn * bE);
     QuantPush qsd{R("gus"), sdw.rotated ? addr(sdw.signs) : 0ull, sdSi, 0, 0, 0, R("recd"), F, 2 * F, 0, 0, Rec4k};
     gpu_.dispatch(pipe_["quant_swiglu_512"], qsd, Tn);
     gpu_.barrier();
+    stamp("moe.quant2");
     Exl3GemvBPush dn{addr(dw.core), R("rece"), addr(dw.svh), R("yd"), R("actExp"), R("cnt"), R("off"),
                      F, H, dStrideB, Rec4k, H, 0u, Tn};
     gpu_.dispatch_indirect(pipe_.at(dPipe), dn, batch_, boff_["ind"] + 12);
     GemvI8BPush gsd{addr(sdw.core), R("recd"), addr(sdw.outputScale), R("ys"), F, H, Rec4k, H};
     gpu_.dispatch(i8Bt, gsd, (H + 3) / 4);
     gpu_.barrier();
+    stamp("moe.down");
   }
   HcCombinePush hc2{R("res"), R("yd"), R("ys"), R("wts"), R("pos"), R("hc_inj"), nextNormW, R("xn"),
                     nextNormW ? R("recd") : 0ull, H, bE, nextNormW ? Rec8k : 0u, c.eps};
@@ -3987,7 +4007,8 @@ std::vector<float> Model::qwen4_step(uint32_t token, int stopAfter) {
   return logits;
 }
 
-void Model::qwen4_prefill(const std::vector<uint32_t> &ids, const std::vector<ImageSpan> *images) {
+void Model::qwen4_prefill(const std::vector<uint32_t> &ids, const std::vector<ImageSpan> *images,
+                           bool needLogits) {
   if (ids.empty()) return;
   const auto &c = ck_.config();
   const uint32_t H = c.hidden, HC = c.hcCount, HCD = HC * H;
@@ -4283,7 +4304,7 @@ void Model::qwen4_prefill(const std::vector<uint32_t> &ids, const std::vector<Im
           for (uint32_t j = 0; j <= t % 32; ++j) lpOut_[c0 + base + j] = v[j];
         }
       }
-    } else if (lastChunk) {
+    } else if (lastChunk && needLogits) {
       qwen4_head(BA + boff_["xn"] + uint64_t(Tn - 1) * HCD * 2, 1, io_.address + ioLogitsOff_, false, false, false);
       stamp("head");
       gpu_.host_barrier();
@@ -4296,6 +4317,8 @@ void Model::qwen4_prefill(const std::vector<uint32_t> &ids, const std::vector<Im
     } else {
       gpu_.submit_wait();
       collect_timing();
+      // Never let a following sampler consume logits from an earlier feed.
+      if (lastChunk) lastLogits_.clear();
     }
     emit_prefill_progress(c0, Tn, nAll, c.layers, c.layers);
 

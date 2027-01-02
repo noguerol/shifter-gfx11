@@ -18,6 +18,7 @@ Pure-Vulkan fork of [`busterwood/shifter-780m`](https://github.com/busterwood/sh
 - **Long context:** sparse paged Q4 KV/QSA (`ENGINE_KV_Q4=1`, **7,040 B/token**, 256K ≈ 1.72 GiB), block-shared snapshots, live heap/host admission with clean HTTP 503, max **4 active slots** (+ parked sessions).
 - **Agentic serving:** continuous batching, shared prefix pins, suffix lookup, speculative batch verify, disk V2 snapshots, compaction, tool-call JSON fallback, vision INT8 on-demand.
 - **Runtime fixes:** `QWEN4_QSA_WINDOW=1` bit-exact QSA window (+1.7 % at 130K); unified RADV APU heap support via `alloc_host` fallback in `src/vk.cpp` (v0.4.0).
+- **Dense verification diagnostic** — Rebuild the engine and shaders together, then set `HX_DENSE_VERIFY_PER_ROW=1` to run independent Qwen4 attention rows in one dispatch. This applies when the entire verification block fits within the first 2051 positions. Each row reads its own KV prefix, which can increase memory traffic. Speed and token parity depend on the workload. Unset the variable to restore the default.
 - **Model tooling:** `hx/exl3_pipeline/` (reproducible BF16→EXL3) and `hx/qat_lut2_gpu.py` (research).
 
 ## Measured (Q2-PRO + `mtp3-q2pro-ft`)

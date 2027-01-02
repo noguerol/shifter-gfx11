@@ -4,6 +4,15 @@ Reference guide for `serve.py` (OpenAI-compatible HTTP server) and `build/engine
 
 ---
 
+## Joining a batch during decode
+
+Set `HX_MB_JOIN_SHORT=1` to recheck the prefill queue after a decode
+round if a prompt is waiting and all live prompts fit in one chunk each. The default
+is off. A queued prompt needs a free slot to trigger this early return.
+Admission checks and prefill order are unchanged. This can reduce time to
+first token for simultaneous requests at the cost of longer gaps between
+early tokens for the first client. Long prompts keep the normal decode budget.
+
 ## Supported model IDs and defaults
 
 `serve.py` auto-detects the GGUF or EXL3 safetensors architecture, embedded/local tokenizer, Jinja chat template, EOS tokens, and tool-call / reasoning-tag parsers:
@@ -88,6 +97,21 @@ Speculative decoding stays on under a budget when stops do not disable it. While
 
 ---
 
+## Adaptive solo prefill
+
+Set `HX_MB_SOLO_CHUNK=768` or `1024` to opt into bounded, adaptive feeds
+in continuous batching. With the default `HX_PREFILL_CHUNK=512`, the first
+1024 newly fed tokens use steps of at most 512. A restored prefix does not
+count toward this threshold. When no other request is present, later steps
+can grow up to the configured solo size, clamped to between one and two
+normal chunks. Any second request, even one waiting for a slot, prevents
+growth on the next step. Decoder-active sizing is unchanged.
+
+Larger steps can improve throughput but extend the wait for a request that
+arrives during a GPU dispatch. With this setting unset or zero, the existing
+prefill policy is unchanged. This option does not change admission or
+the order in which the scheduler chooses requests.
+
 ## Image input (Qwen4-35B-A3B)
 
 With `mmproj-F16.gguf` (from [`unsloth/Qwen4-35B-A3B-GGUF`](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF)) placed next to the Qwen4 checkpoint (or passed explicitly via `--mmproj PATH`), `serve.py` loads the 27-layer F16 ViT + 2×2 `qwen3vl_merger` on Vulkan (`~889 MB` VRAM) and accepts OpenAI multimodal `messages[].content` parts (`{"type": "image_url", "image_url": {"url": ...}}` or `{"type": "image", "image_url": ...}`):
@@ -96,6 +120,19 @@ With `mmproj-F16.gguf` (from [`unsloth/Qwen4-35B-A3B-GGUF`](https://huggingface.
 - Images are resized with `smart_resize` (`32×32` patch-merge grid alignment, capped at `--image-max-tokens`, default `4096`), encoded on Vulkan via `vit_*.comp`, spliced directly into layer-0 embeddings across `<|image_pad|>` tokens with 3D interleaved MRoPE (`sections=[11, 11, 10]`, `freq_base=1e7`), and keyed in the in-memory/live KV prefix cache by `(image_token_id, sha256)` so distinct same-size images never collide. Disk prefix checkpointing is automatically skipped when image tokens are in the prefix. Pass `--mmproj none` to disable vision loading.
 
 ---
+
+## Optional Qwen4 INT8 tile selection
+
+Set `HX_SHORT_I8_WIDE=1` before starting the engine to try the existing 128-row
+cooperative-matrix kernel for 24 through 64 rows when an INT8 linear projection
+expands the channel count (N > K), including GDN input. HC down and shared
+experts keep their usual kernels. The row count applies to each dispatch after
+prefix reuse and chunking. All other values preserve the default selection
+(128 rows and above). Devices without cooperative matrices keep their fallback.
+
+This is a hardware-dependent tradeoff. The wider kernel does extra padded work
+but pipelines outlier loads. Compare warm prefix hits with the same prompts
+and check output parity on the target device before enabling it.
 
 ## Prefill progress streaming (OpenAI SSE extension)
 
@@ -151,6 +188,21 @@ Client notes:
 - **Opt-out:** Set `"prefill_progress": false` or `"stream_options": {"include_prefill": false}` in the request JSON to suppress `prefill` chunks.
 
 ---
+
+## Short requests alongside a long context
+
+By default, queued short prompts wait for active long contexts to finish.
+With `HX_MB_SHORT_WITH_LONG=1` and `HX_MULTI_BATCH_LONG=1`, a free slot
+can take a short request while exactly one long request is active.
+
+- The new prompt must be at most 8192 tokens and its output limit at most 4096.
+- Available host memory must be known and at least 4096 MiB.
+- Together the requests must fit in 100000 tokens including **full** output
+  limits. Stricter `HX_MB_MIN_FREE_MIB` and `HX_MB_MAX_ACTIVE_TOKENS` still apply.
+
+These are admission limits, not a reservation of GPU memory. Existing memory
+checks still apply. Admission happens between scheduler steps, so a running
+feed can still delay a new request. Admission of incoming long prompts is unchanged.
 
 ## Streaming errors and worker recovery
 
@@ -336,6 +388,17 @@ For **OpenCode** (v2.4+), put sampling parameters and `enable_thinking` / `reaso
 
 ---
 
+## Single feed for short prompts
+
+Set `HX_MB_FUSE_LAST=1` to feed the entire short prompt at once when no
+decoder is active. The default is off. This avoids a separate one-token
+forward pass before the first sample. The prompt must fit within one
+normal prefill chunk. Long prompts, resumed prefixes, single-token prompts,
+shared prefix boundaries and concurrent decoders keep the original path.
+
+The last token now uses the batched prefill kernels. Numerical rounding and
+generated text may differ from a separate single-token forward pass.
+
 ## Direct CLI and verification gates
 
 ```sh
@@ -353,3 +416,41 @@ build/engine --model models/Qwen3.6-35B-A3B-SQ4.gguf --ids 760,6511,314,9338,369
   - `ENGINE_DENSE_SQ=4` (or `5`): Quantize Qwen4 dense projections and shared experts for decode (`+15–30%` 1-tok decode, frees `~3 GB` on EXL3).
   - `ENGINE_MTP_VOCAB_FILE=<path>`: Override the MTP draft shortlist order with a custom token-ID file (e.g. `vocab/qwen4_mtp_it.txt`, see `docs/mtp-vocab.md`).
   - `ENGINE_NO_WMMA=1`: Force the non-WMMA RDNA2 Wave32 fallback path on RDNA3 GPUs (automatically selected on GPUs without `VK_KHR_cooperative_matrix`, such as Radeon 680M / `gfx1033`).
+
+## Intermediate worker feeds
+
+The multi-batch scheduler can now pass `"need_logits": false` on intermediate
+text feeds. This lets Qwen4 omit the vocabulary projection when another feed
+will follow before sampling. The worker clears the previous logits if it
+skips that projection. Always issue a normal feed before sampling. Other
+backends may ignore the hint. Omitting it keeps the original worker behavior.
+
+Final feeds and feeds ending at a shared prefix snapshot retain their logits.
+
+## Multi-batch GDN alignment
+
+Set `HX_MB_ALIGN_GDN=1` to opt in to 32-token alignment for multi-batch shared-prefix snapshots and intermediate prefill chunks. The flag is off by default and does not alter decode or speculative paths. Shared-prefix boundaries remain within `PIN_MIN_TOKENS=256` and `PIN_MAX_TOKENS=32768`. Alignment rounds down, never expands eligibility, and leaves at least two prefill tokens before the held final prompt token. Unaligned or too-close pinned/parked snapshots are ignored. Chunk alignment preserves progress and the complete prompt input, avoids a one-token prefill tail when a 32-token backoff is possible, and never exceeds the chunk budget.
+
+Qwen4 cooperative prefill processes 32-token blocks. Splitting a block can change
+greedy output. The option trades some prefix reuse for more consistent boundaries.
+Use a fresh cache and a multiple of 32 for the engine chunk size. It does not
+guarantee equal output across single-token decode and full prefill.
+
+## Early first token in multi-batch mode
+
+Set `HX_MB_EARLY_FIRST=1` to queue the first sampled token while the worker
+runs the first single-slot decode or speculative verification. The default is
+off. A worker supporting `begin.early_first` returns the sampled `first_tok`
+and keeps it pending for the immediately following `next` or `next_spec`.
+The scheduler checks that confirmation and emits the token once. Older workers
+omit the field and use the usual path. A stream may already contain the first
+token if the following worker call fails. This changes delivery latency only.
+It does not reduce verification work or change prefill boundaries.
+
+## Combined short-request profile
+
+Opt in by setting `HX_MB_SHORT_PREFILL=1`, `HX_MB_PIN_PRIORITY=1`, `HX_MB_FUSE_LAST=1`, `HX_MB_ALIGN_GDN=1`, and `HX_MB_EARLY_FIRST=1`. Set `HX_MB_KEEP_SLOTS=0` and `HX_MB_SKIP_RESTORE_HEAD=1` for the full profile. These are runtime environment settings. The skip-restore-head optimization applies only with GDN alignment enabled, on a continuation prefill (`prefill_start > 0`), with slots not kept, no pin target and no decode pending, at the final prefill chunk, and only when that chunk has at least two tokens. Otherwise the final feed restores logits normally.
+
+Fused prompt boundaries can affect numerics. Keep separate caches for profile variants and validate output parity before relying on this profile.
+
+`HX_EXPERIMENT_SKIP_EMPTY_QUARTERS` is a compile-time-only option for `attn_dec.comp`. Keep it off in serving builds. Use it for benchmarking only because skipping empty quarters risks changing signed-zero behavior.

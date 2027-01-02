@@ -35,7 +35,9 @@ const uint PB = 16u * PS;
 const float LOG2E = 1.4426950408889634;
 const float LN2   = 0.6931471805599453;
 
-const uint QP_SZ = (NQ * RS > NQT * 8u * PB) ? (NQ * RS) : (NQT * 8u * PB);
+// Each Q tile needs 16*RS = 528 uvec4 because coopMatLoad reads the complete
+// 16-column tile, including padded query rows; this exceeds P's 8*PB = 384 uvec4.
+const uint QP_SZ = NQT * 16u * RS;
 shared uvec4 QP[QP_SZ];
 shared uvec4 KVw[8u][16u * KS];
 shared float mOut[NQT][16u];
@@ -83,6 +85,9 @@ void main() {
                                            packHalf2x16(a1.xy), packHalf2x16(a1.zw));
       QP[qIdx * RS + qc * 2u + 1u] = uvec4(packHalf2x16(a2.xy), packHalf2x16(a2.zw),
                                            packHalf2x16(a3.xy), packHalf2x16(a3.zw));
+    } else {
+      QP[qIdx * RS + qc * 2u + 0u] = uvec4(0u);
+      QP[qIdx * RS + qc * 2u + 1u] = uvec4(0u);
     }
   }
 
