@@ -1,6 +1,7 @@
 // Qwen4-35B-A3B (Hyper-Connections + GDN sigmoid + QSA Lightning Indexer +
 // SSD-backed PLE n-gram embeddings + built-in QSA/HC MTP) on Vulkan.
 #include "model.hpp"
+#include "qsa_verify.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1708,7 +1709,9 @@ void Model::qwen4_record_qsa_layer(const std::string &p, uint32_t attnIdx, uint6
       QsaTopkPush tk{R("qsa_scores"), R("qsa_sel"), pos0, scoreStride, qsaTop};
       gpu_.dispatch(pipe_.at(q4_topk_key(maxRealPools, scoreStride)), tk, T);
       gpu_.barrier();
-      if (!verifyMode || !gpu_.info().cooperativeMatrix) {
+      // Per-row attention keeps other draft rows out of this query's pool grouping.
+      static const bool qsaVerifyPerRow = qsa_verify::enabled(std::getenv("HX_QSA_VERIFY_PER_ROW"));
+      if (qsa_verify::use_per_row(verifyMode, gpu_.info().cooperativeMatrix, qsaVerifyPerRow)) {
         const uint32_t chunks = qsaTop / 32u;
         QsaAttnPush sa{R("q"), kc, vc, R("qsa_sel"), R("part"), gateBase,
                        c.heads, c.kvHeads, pos0, opt_.capacity, chunks, qsaTop, QW};
@@ -1723,7 +1726,7 @@ void Model::qwen4_record_qsa_layer(const std::string &p, uint32_t attnIdx, uint6
         QsaUnionPush un{R("qsa_sel"), R("qsa_union"), R("qsa_union_cnt"), pos0, T, qsaTop, QsaMaxUnion};
         gpu_.dispatch(pipe_["q4_qsa_union"], un, 1u);
         gpu_.barrier();
-        const uint32_t chunks = T * (qsaTop / 32u) + 1u;
+        const uint32_t chunks = qsa_verify::grouped_chunks(maxRealPools, T, qsaTop);
         QsaAttnBPush sab{R("q"), kc, vc, R("qsa_union"), R("qsa_union_cnt"), R("part"),
                          c.heads, c.kvHeads, pos0, opt_.capacity, chunks, 0u};
         gpu_.dispatch(pipe_.at("q4_qsa_attn_b" + std::to_string(T)), sab, c.kvHeads, chunks);

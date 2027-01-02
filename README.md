@@ -83,6 +83,19 @@ export HX_HEAD_CASCADE=0        # must stay 0: =1 corrupts paths/XML
 
 Profiles: 32 GB → `--capacity 196608` + `CTX=196608` (4×192K); 24 GB cap-sim → `HX_MEM_BUDGET_MIB=20480`; 16 GB cap-sim → `HX_MEM_BUDGET_MIB=12288..13312`, `HX_MULTI_BATCH=0`, `--session-slots 0`. Endpoints: OpenAI `/v1/chat/completions`, `GET /slots`, `GET /debug/memory`. 35 W systemd: `SHIFTER_GFX11_WATTS=35`.
 
+### Checking sparse verification across draft lengths
+
+Set `HX_QSA_VERIFY_PER_ROW=1` before launch to run Qwen4 sparse speculative
+verification with the existing per-query attention kernel. By default, GPUs
+with cooperative matrices group the selected pools from several draft rows.
+Changing a later row can change how earlier rows are grouped for the FP16
+reduction, even when the attention mask excludes future tokens.
+
+The per-row path avoids that grouping and may be slower. It leaves dense
+attention, prefill, multi-slot batch decoding and expert counts unchanged.
+Other sources of numerical differences remain. Unset the variable to restore
+the default.
+
 ## Limits
 
 - Minimum practical RAM: **24 GB**; 16 GB is experimental cap-sim only. Real 24/16 GB hardware pending.
