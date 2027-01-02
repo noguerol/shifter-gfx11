@@ -20,6 +20,9 @@ layout(constant_id = 4) const uint N_WAVES = 2;  // 1, 2, or 4 (K_WAVES = 4 / N_
 layout(push_constant, scalar) uniform P {
   uint64_t trellis, a_rec, svh, out_, actExp, cntBuf, offBuf;
   uint K, N, expertStrideBytes, aStrideB, outStride, outColOff, T;
+#ifdef PAIR_GU
+  uint64_t upW, upA, upS;
+#endif
 } p;
 
 const uint K_WAVES = 4u / N_WAVES;
@@ -81,11 +84,25 @@ void dot8(int p0, int p1, int p2, int p3, int p4, int p5, int p6, int p7,
 }
 
 void main() {
+  uint64_t trellis = p.trellis;
+  uint64_t a_rec = p.a_rec;
+  uint64_t svh = p.svh;
+  uint outColOff = p.outColOff;
+
   uint sg = gl_SubgroupID;
   uint lane = gl_SubgroupInvocationID;
   uint nWave = sg & (N_WAVES - 1u);
   uint kWave = sg / N_WAVES;
   uint nb0 = gl_WorkGroupID.x * 8u;
+#ifdef PAIR_GU
+  if (gl_WorkGroupID.x >= (p.N >> 7u)) {
+    nb0 -= p.N >> 4u;
+    trellis = p.upW;
+    a_rec = p.upA;
+    svh = p.upS;
+    outColOff = p.N;
+  }
+#endif
   uint nbWave = nb0 + nWave * TILES_W;
 
   uint expert = 0u, nTok = MAX_T, rec0 = 0u;
@@ -102,7 +119,7 @@ void main() {
 
   uint KT = p.K >> 4u;
   uint NT = p.N >> 4u;
-  uint64_t tBase = p.trellis + uint64_t(expert) * uint64_t(p.expertStrideBytes);
+  uint64_t tBase = trellis + uint64_t(expert) * uint64_t(p.expertStrideBytes);
 
   uint m = lane & 3u;
   uint col0 = lane >> 2u;
@@ -152,7 +169,7 @@ void main() {
     for (uint kt = kWave; kt < KT; kt += K_WAVES) {
       int a1p[MAX_T], a2p[MAX_T];
       [[unroll]] for (uint t = 0u; t < MAX_T; ++t) {
-        uint64_t ab = p.a_rec + uint64_t(t) * uint64_t(p.aStrideB);
+        uint64_t ab = a_rec + uint64_t(t) * uint64_t(p.aStrideB);
         U16 A1 = U16(ab + EXL3_A1_OFF + uint64_t(kt * 16u));
         a1p[t] = int(uint(A1.v[m]) | (uint(A1.v[m + 4u]) << 16u));
         if (RESIDUAL != 0u) {
@@ -244,12 +261,12 @@ void main() {
 
     vec4 sv = vec4(0.0);
     if (sg == 0u) {
-      V2U SV = V2U(p.svh + uint64_t(nb0 * 16u) * 2u);
+      V2U SV = V2U(svh + uint64_t(nb0 * 16u) * 2u);
       uvec2 svp = SV.v[lane];
       sv = vec4(unpackHalf2x16(svp.x), unpackHalf2x16(svp.y));
     }
     [[unroll]] for (uint t = 0u; t < MAX_T; ++t) {
-      uint64_t ab = p.a_rec + uint64_t(t) * uint64_t(p.aStrideB);
+      uint64_t ab = a_rec + uint64_t(t) * uint64_t(p.aStrideB);
       float q1s = F32(ab).v[0];
       float q2s = F32(ab).v[1];
       float biasTerm = MUL1_I8_BIAS * F32(ab).v[2];
@@ -274,7 +291,7 @@ void main() {
           v += vec4(s_red[w][base4], s_red[w][base4 + 1u], s_red[w][base4 + 2u], s_red[w][base4 + 3u]);
         had128_wave(v, lane);
         v *= sv;
-        uint64_t outPtr = p.out_ + (uint64_t(t) * uint64_t(p.outStride) + uint64_t(p.outColOff) + uint64_t(nb0 * 16u)) * 4u;
+        uint64_t outPtr = p.out_ + (uint64_t(t) * uint64_t(p.outStride) + uint64_t(outColOff) + uint64_t(nb0 * 16u)) * 4u;
         F4(outPtr).v[lane] = v;
       }
       if (t + 1u < MAX_T) barrier();
@@ -290,7 +307,7 @@ void main() {
       acc1[ni] = ivec2(0);
       acc2[ni] = ivec2(0);
     }
-    uint64_t aBase = p.a_rec + uint64_t(rec0) * uint64_t(p.aStrideB);
+    uint64_t aBase = a_rec + uint64_t(rec0) * uint64_t(p.aStrideB);
     for (uint kt = kWave; kt < KT; kt += K_WAVES) {
       U16 A1 = U16(aBase + EXL3_A1_OFF + uint64_t(kt * 16u));
       uint b01 = uint(A1.v[m]), b23 = uint(A1.v[m + 4u]);
@@ -439,10 +456,10 @@ void main() {
       [[unroll]] for (uint w = 0u; w < K_WAVES; ++w)
         v += vec4(s_red[w][base4], s_red[w][base4 + 1u], s_red[w][base4 + 2u], s_red[w][base4 + 3u]);
       had128_wave(v, lane);
-      V2U SV = V2U(p.svh + uint64_t(expert * p.N + nb0 * 16u) * 2u);
+      V2U SV = V2U(svh + uint64_t(expert * p.N + nb0 * 16u) * 2u);
       uvec2 svp = SV.v[lane];
       v *= vec4(unpackHalf2x16(svp.x), unpackHalf2x16(svp.y));
-      uint64_t outPtr = p.out_ + (uint64_t(rec0) * uint64_t(p.outStride) + uint64_t(p.outColOff) + uint64_t(nb0 * 16u)) * 4u;
+      uint64_t outPtr = p.out_ + (uint64_t(rec0) * uint64_t(p.outStride) + uint64_t(outColOff) + uint64_t(nb0 * 16u)) * 4u;
       F4(outPtr).v[lane] = v;
     }
     return;
@@ -456,7 +473,7 @@ void main() {
     [[unroll]] for (uint t = 0u; t < 2u; ++t)
       [[unroll]] for (uint ni = 0u; ni < TILES_W; ++ni) { acc1[t][ni] = ivec2(0); acc2[t][ni] = ivec2(0); }
     uint64_t aB[2];
-    aB[0] = p.a_rec + uint64_t(rec0) * uint64_t(p.aStrideB);
+    aB[0] = a_rec + uint64_t(rec0) * uint64_t(p.aStrideB);
     aB[1] = aB[0] + uint64_t(p.aStrideB);
     for (uint kt = kWave; kt < KT; kt += K_WAVES) {
       int s1[2][4], s2[2][4];
@@ -527,7 +544,7 @@ void main() {
     }
     vec4 sv2 = vec4(0.0);
     if (sg == 0u) {
-      V2U SV = V2U(p.svh + uint64_t(expert * p.N + nb0 * 16u) * 2u);
+      V2U SV = V2U(svh + uint64_t(expert * p.N + nb0 * 16u) * 2u);
       uvec2 svp = SV.v[lane];
       sv2 = vec4(unpackHalf2x16(svp.x), unpackHalf2x16(svp.y));
     }
@@ -556,7 +573,7 @@ void main() {
           v += vec4(s_red[w][base4], s_red[w][base4 + 1u], s_red[w][base4 + 2u], s_red[w][base4 + 3u]);
         had128_wave(v, lane);
         v *= sv2;
-        uint64_t outPtr = p.out_ + (uint64_t(rec0 + t) * uint64_t(p.outStride) + uint64_t(p.outColOff) + uint64_t(nb0 * 16u)) * 4u;
+        uint64_t outPtr = p.out_ + (uint64_t(rec0 + t) * uint64_t(p.outStride) + uint64_t(outColOff) + uint64_t(nb0 * 16u)) * 4u;
         F4(outPtr).v[lane] = v;
       }
       if (t == 0u) barrier();
@@ -578,7 +595,7 @@ void main() {
       int s1[MAX_T][4], s2[MAX_T][4];
       [[unroll]] for (uint t = 0u; t < MAX_T; ++t) {
         if (t < curT) {
-          uint64_t ab = p.a_rec + uint64_t(rec0 + tBaseTok + t) * uint64_t(p.aStrideB);
+          uint64_t ab = a_rec + uint64_t(rec0 + tBaseTok + t) * uint64_t(p.aStrideB);
           U16 A1 = U16(ab + EXL3_A1_OFF + uint64_t(kt * 16u));
           uint b01 = uint(A1.v[m]), b23 = uint(A1.v[m + 4u]);
           s1[t][0] = int(splat_u8(b01));
@@ -726,13 +743,13 @@ void main() {
     }
     vec4 sv = vec4(0.0);
     if (sg == 0u) {
-      V2U SV = V2U(p.svh + uint64_t(expert * p.N + nb0 * 16u) * 2u);
+      V2U SV = V2U(svh + uint64_t(expert * p.N + nb0 * 16u) * 2u);
       uvec2 svp = SV.v[lane];
       sv = vec4(unpackHalf2x16(svp.x), unpackHalf2x16(svp.y));
     }
     for (uint t = 0u; t < curT; ++t) {
       uint slot = rec0 + tBaseTok + t;
-      uint64_t ab = p.a_rec + uint64_t(slot) * uint64_t(p.aStrideB);
+      uint64_t ab = a_rec + uint64_t(slot) * uint64_t(p.aStrideB);
       float q1s = F32(ab).v[0];
       float q2s = F32(ab).v[1];
       float biasTerm = (1536.0 * MUL1_K_INV + MUL1_K_BIAS) * F32(ab).v[2];
@@ -757,7 +774,7 @@ void main() {
           v += vec4(s_red[w][base4], s_red[w][base4 + 1u], s_red[w][base4 + 2u], s_red[w][base4 + 3u]);
         had128_wave(v, lane);
         v *= sv;
-        uint64_t outPtr = p.out_ + (uint64_t(slot) * uint64_t(p.outStride) + uint64_t(p.outColOff) + uint64_t(nb0 * 16u)) * 4u;
+        uint64_t outPtr = p.out_ + (uint64_t(slot) * uint64_t(p.outStride) + uint64_t(outColOff) + uint64_t(nb0 * 16u)) * 4u;
         F4(outPtr).v[lane] = v;
       }
       barrier();

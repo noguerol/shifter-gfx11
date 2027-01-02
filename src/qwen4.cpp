@@ -33,6 +33,9 @@ struct Exl3QuantPush { uint64_t x, suh, sel, tok, out; uint32_t K, xStride, outS
 struct Exl3QuantGuPush { uint64_t x, suh_g, suh_u, sel, pos_or_tok, out_g, out_u; uint32_t K, E, xStride, outStride; };
 struct Exl3GemvPush { uint64_t trellis, a_rec, svh, out, sel; uint32_t K, N, expertStrideBytes, aStrideB, outStride, outColOff; };
 struct Exl3GemvBPush { uint64_t trellis, a_rec, svh, out, actExp, cntBuf, offBuf; uint32_t K, N, expertStrideBytes, aStrideB, outStride, outColOff, T; };
+struct Exl3PairPush { Exl3GemvBPush gate; uint64_t upW, upA, upS; };
+static_assert(offsetof(Exl3PairPush, upW) == 88 && sizeof(Exl3PairPush) == 112);
+
 // Bytes of one EXL3 trellis (rows x cols): integer bitrate, or bitrate + 0.5 (exl3Half).
 static uint32_t exl3Bytes(const sq::Weight &w, uint64_t rows, uint64_t cols) {
   return uint32_t(rows * cols * (2ull * w.exl3Bits + (w.exl3Half ? 1ull : 0ull)) / 16ull);
@@ -301,6 +304,11 @@ void Model::qwen4_init(const std::filesystem::path &spv) {
       std::string sb = std::to_string(b) + (hf ? "h" : "");
       pipe_["exl3_gemv_b2_" + sb + "_r0"] = mk("exl3_gemv_b", sizeof(Exl3GemvBPush), {b, 2u, 0u, 0u, 1u, hf});
       pipe_["exl3_gemv_b2_" + sb + "_r1"] = mk("exl3_gemv_b", sizeof(Exl3GemvBPush), {b, 2u, 1u, 0u, 2u, hf});
+      if (b == 4u && !hf) {
+        const char *pair = std::getenv("HX_EXL3_PAIR_GU");
+        if (pair && std::string(pair) == "1")
+          pipe_["exl3_pair_gu"] = mk("exl3_gemv_b_gu", sizeof(Exl3PairPush), {4u, 2u, 0u, 0u, 1u, 0u});
+      }
       // MS8 tuning variants (selected via HX_EXL3_B_MODE=1,2,3)
       pipe_["exl3_gemv_b2w1_" + sb + "_r1"] = mk("exl3_gemv_b", sizeof(Exl3GemvBPush), {b, 2u, 1u, 0u, 1u, hf});
       pipe_["exl3_gemv_b2w4_" + sb + "_r1"] = mk("exl3_gemv_b", sizeof(Exl3GemvBPush), {b, 2u, 1u, 0u, 4u, hf});
@@ -2457,7 +2465,11 @@ void Model::qwen4_layer_verify(uint32_t i, uint32_t Tn, uint32_t pos0, uint32_t 
   TopkPush tk{R("rlog"), R("sel"), R("wts"), tkE, specE};
   gpu_.dispatch(pipe_["topk"], tk, Tn);
   gpu_.barrier();
-  const uint32_t gxGu = isExl3Moe ? (F / 128u) : ((2 * F) / 4);
+  // Both projections use the same tile shape. The second half of X covers up.
+  const bool pairGu = isExl3Moe && gw.exl3Bits == 4u && !gw.exl3Half &&
+      !exl3_moe_res() && F % 128u == 0 && pipe_.count("exl3_pair_gu") &&
+      exl3Key(ck_.weight(p + "moe.experts.0.up")) == "4";
+  const uint32_t gxGu = isExl3Moe ? (F / 128u) * (pairGu ? 2u : 1u) : ((2 * F) / 4);
   const uint32_t gxDn = isExl3Moe ? (H / 128u) : (H / 8);
   GroupSmallPush gr{R("sel"), R("cnt"), R("off"), R("rtok"), R("rexp"), R("pos"), R("actExp"),
                     R("ind"), Tn, specE, c.experts, gxGu, gxDn};
@@ -2492,10 +2504,15 @@ void Model::qwen4_layer_verify(uint32_t i, uint32_t Tn, uint32_t pos0, uint32_t 
 
     Exl3GemvBPush gu{addr(gw.core), receG, addr(gw.svh), R("gu"), R("actExp"), R("cnt"), R("off"),
                      H, F, gStrideB, Rec4k, 2 * F, 0u, Tn};
-    gpu_.dispatch_indirect(pipe_.at(gPipe), gu, batch_, boff_["ind"]);
-    Exl3GemvBPush uu{addr(uw.core), receU, addr(uw.svh), R("gu"), R("actExp"), R("cnt"), R("off"),
-                     H, F, gStrideB, Rec4k, 2 * F, F, Tn};
-    gpu_.dispatch_indirect(pipe_.at(gPipe), uu, batch_, boff_["ind"]);
+    if (pairGu) {
+      Exl3PairPush both{gu, addr(uw.core), receU, addr(uw.svh)};
+      gpu_.dispatch_indirect(pipe_.at("exl3_pair_gu"), both, batch_, boff_["ind"]);
+    } else {
+      gpu_.dispatch_indirect(pipe_.at(gPipe), gu, batch_, boff_["ind"]);
+      Exl3GemvBPush uu{addr(uw.core), receU, addr(uw.svh), R("gu"), R("actExp"), R("cnt"), R("off"),
+                       H, F, gStrideB, Rec4k, 2 * F, F, Tn};
+      gpu_.dispatch_indirect(pipe_.at(gPipe), uu, batch_, boff_["ind"]);
+    }
     GemvI8BPush gsg{addr(sgw.core), R("recd"), addr(sgw.outputScale), R("gus"), H, 2 * F, Rec4k, 2 * F};
     gpu_.dispatch(i8Bt, gsg, (2 * F + 3) / 4);
     gpu_.barrier();
