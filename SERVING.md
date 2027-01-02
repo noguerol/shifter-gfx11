@@ -48,8 +48,11 @@ Set `HX_MB_SHORT_PREFILL=1` for interactive workloads using continuous batching.
 This caps each prefill step at `HX_PREFILL_CHUNK` (default 512, minimum 128)
 even before a decoder is active. The scheduler reconsiders admitted prompts
 between steps and favors the fewest input tokens left. Ties use arrival order.
-After eight bypasses the oldest prefill gets a turn. A new request's first
-estimate uses its full length until its slot cache has been restored.
+After eight bypasses the oldest prefill gets a turn. By default a new request
+is ranked by its full length. Also set `HX_MB_PIN_PRIORITY=1` to discount
+the longest matching pinned prefix (at least 64 tokens, strictly shorter
+than the prompt) for initial prompts of up to 2048 tokens under contention.
+This is an estimate only. A failed restore still falls back to fresh prefill.
 
 This option trades single-request throughput for latency under mixed loads.
 It does not interrupt an in-flight GPU dispatch or change slot admission.

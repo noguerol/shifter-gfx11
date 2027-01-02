@@ -68,6 +68,7 @@ MB_OUTPUT_RESERVE = int(os.environ.get("HX_MB_OUTPUT_RESERVE", "8192"))
 MB_MIN_FREE_MIB = int(os.environ.get("HX_MB_MIN_FREE_MIB", "1536"))
 # Opt in to shorter first-token latency at the cost of more feed calls.
 MB_SHORT_PREFILL = os.environ.get("HX_MB_SHORT_PREFILL", "0") == "1"
+MB_PIN_PRIORITY = os.environ.get("HX_MB_PIN_PRIORITY") == "1"
 # Fair decode time slice per prefill chunk in multi-batch mode: after a prefill
 # chunk, run decode rounds until their elapsed time reaches this multiple of the
 # chunk time (capped by max rounds). Prevents 1 token/slot per prefill chunk
@@ -179,16 +180,41 @@ def _mb_reserved_tokens(req):
     return cur + want
 
 
-def _mb_pick_prefill(prefilling):
-    """Prefer the least remaining work, but give the oldest a turn after eight skips."""
+def _mb_best_pin(pinned, prompt):
+    """Return the first slot whose tokens are the longest proper prompt prefix."""
+    best_slot, best_length = None, 0
+    for slot, info in list(pinned.items()):
+        tokens = info.get("tokens", [])
+        length = len(tokens)
+        if (best_length < length < len(prompt) and (length < 8 or tokens[:8] == prompt[:8])
+                and tokens == prompt[:length]):
+            best_slot, best_length = slot, length
+    return best_slot, best_length
+
+
+def _mb_pick_prefill(prefilling, pinned=None):
+    """Prefer least remaining work, with oldest-first fairness after eight skips."""
     oldest = prefilling[0]
+    if len(prefilling) == 1:
+        oldest["prefill_skips"] = 0
+        return oldest
     if not MB_SHORT_PREFILL:
         return oldest
     skips = oldest.get("prefill_skips", 0)
     if skips >= 8:
         oldest["prefill_skips"] = 0
         return oldest
-    chosen = min(prefilling, key=lambda r: len(r["prompt"]) - r["pos"])
+
+    def remaining(record):
+        work = len(record["prompt"]) - record["pos"]
+        if (pinned is not None and record.get("state") == "prefill_init"
+                and len(record["prompt"]) <= 2048):
+            _, prefix = _mb_best_pin(pinned, record["prompt"])
+            if prefix >= 64:
+                work = min(work, len(record["prompt"]) - prefix)
+        return work
+
+    chosen = min(prefilling, key=remaining)
     oldest["prefill_skips"] = 0 if chosen is oldest else skips + 1
     return chosen
 
@@ -1537,7 +1563,7 @@ class Engine:
                 prefill_s = 0.0
                 if prefilling:
                     t_pre = time.perf_counter()
-                    pr = _mb_pick_prefill(prefilling)
+                    pr = _mb_pick_prefill(prefilling, self.pinned if MB_PIN_PRIORITY else None)
                     try:
                         sr = self.call(op="select_slot", slot=pr["slot"])
                         self._mb_live_slot = int(sr.get("slot", pr["slot"]))
@@ -1547,17 +1573,7 @@ class Engine:
                             long_prompt = len(prompt) > MB_LONG_PROMPT_TOKENS
                             cache_pos = self._slot_match_len(slot, prompt)
                             # Reuse the longest matching pinned system/tools snapshot.
-                            best_pin, best_lcp = None, 0
-                            for ps, pinfo in list(self.pinned.items()):
-                                ptoks = pinfo.get("tokens", [])
-                                if len(ptoks) < len(prompt):
-                                    lcp = 0
-                                    mx = min(len(ptoks), len(prompt) - 1)
-                                    while lcp < mx and ptoks[lcp] == prompt[lcp]:
-                                        lcp += 1
-                                    if lcp == len(ptoks) and lcp > best_lcp:
-                                        best_lcp = lcp
-                                        best_pin = ps
+                            best_pin, best_lcp = _mb_best_pin(self.pinned, prompt)
                             if long_prompt:
                                 # Preserve parked slots/pins/sessions when they fit; evict
                                 # LRU caches only if the live heap/OS budget is short.
