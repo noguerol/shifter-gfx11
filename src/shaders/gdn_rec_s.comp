@@ -12,7 +12,7 @@ layout(push_constant, scalar) uniform P {
   float eps;
 } p;
 
-shared float kq[256];
+shared float kq[2][256];
 shared float oBuf[128];
 
 void main() {
@@ -39,11 +39,13 @@ void main() {
   }
 
   for (uint t = 0; t < p.T; ++t) {
+    uint bank = t & 1u;
     F32 qkv = F32(p.qkv + uint64_t(t) * p.C * 4u);
     if (tid < 128u) {
-      kq[tid] = qkv.v[kh * 128u + tid];
-      kq[128u + tid] = qkv.v[p.qkHeads * 128u + kh * 128u + tid];
+      kq[bank][tid] = qkv.v[kh * 128u + tid];
+      kq[bank][128u + tid] = qkv.v[p.qkHeads * 128u + kh * 128u + tid];
     }
+    // The intervening fill barrier protects bank reuse two iterations later, and oBuf reuse next iteration.
     barrier();
 
     F32 ab = F32(p.ab + uint64_t(t) * 2u * p.vHeads * 4u);
@@ -57,10 +59,10 @@ void main() {
       s[b0 + 1u] *= g;
       s[b0 + 2u] *= g;
       s[b0 + 3u] *= g;
-      kv0 = fma(kq[128u + i0 + b0 + 0u], s[b0 + 0u], kv0);
-      kv1 = fma(kq[128u + i0 + b0 + 1u], s[b0 + 1u], kv1);
-      kv2 = fma(kq[128u + i0 + b0 + 2u], s[b0 + 2u], kv2);
-      kv3 = fma(kq[128u + i0 + b0 + 3u], s[b0 + 3u], kv3);
+      kv0 = fma(kq[bank][128u + i0 + b0 + 0u], s[b0 + 0u], kv0);
+      kv1 = fma(kq[bank][128u + i0 + b0 + 1u], s[b0 + 1u], kv1);
+      kv2 = fma(kq[bank][128u + i0 + b0 + 2u], s[b0 + 2u], kv2);
+      kv3 = fma(kq[bank][128u + i0 + b0 + 3u], s[b0 + 3u], kv3);
     }
     float kv = (kv0 + kv1) + (kv2 + kv3);
     kv += subgroupShuffleXor(kv, 8);
@@ -71,15 +73,15 @@ void main() {
     float o0 = 0.0, o1 = 0.0, o2 = 0.0, o3 = 0.0;
     [[unroll]] for (uint m = 0; m < 8; ++m) {
       uint b0 = m * 4u;
-      s[b0 + 0u] = fma(kq[128u + i0 + b0 + 0u], delta, s[b0 + 0u]);
-      s[b0 + 1u] = fma(kq[128u + i0 + b0 + 1u], delta, s[b0 + 1u]);
-      s[b0 + 2u] = fma(kq[128u + i0 + b0 + 2u], delta, s[b0 + 2u]);
-      s[b0 + 3u] = fma(kq[128u + i0 + b0 + 3u], delta, s[b0 + 3u]);
+      s[b0 + 0u] = fma(kq[bank][128u + i0 + b0 + 0u], delta, s[b0 + 0u]);
+      s[b0 + 1u] = fma(kq[bank][128u + i0 + b0 + 1u], delta, s[b0 + 1u]);
+      s[b0 + 2u] = fma(kq[bank][128u + i0 + b0 + 2u], delta, s[b0 + 2u]);
+      s[b0 + 3u] = fma(kq[bank][128u + i0 + b0 + 3u], delta, s[b0 + 3u]);
       if (p.out_ != 0) {
-        o0 = fma(kq[i0 + b0 + 0u], s[b0 + 0u], o0);
-        o1 = fma(kq[i0 + b0 + 1u], s[b0 + 1u], o1);
-        o2 = fma(kq[i0 + b0 + 2u], s[b0 + 2u], o2);
-        o3 = fma(kq[i0 + b0 + 3u], s[b0 + 3u], o3);
+        o0 = fma(kq[bank][i0 + b0 + 0u], s[b0 + 0u], o0);
+        o1 = fma(kq[bank][i0 + b0 + 1u], s[b0 + 1u], o1);
+        o2 = fma(kq[bank][i0 + b0 + 2u], s[b0 + 2u], o2);
+        o3 = fma(kq[bank][i0 + b0 + 3u], s[b0 + 3u], o3);
       }
     }
     if (p.out_ != 0) {
@@ -104,7 +106,6 @@ void main() {
         F4(p.out_ + oOff).v[lane] = xv * inv * w4 * sgv;
       }
     }
-    barrier();
   }
 
   [[unroll]] for (uint m = 0; m < 8; ++m) {
