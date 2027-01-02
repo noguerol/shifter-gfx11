@@ -1987,6 +1987,37 @@ def _string_params(tools):
     return out
 
 
+def _boolean_params(tools):
+    """Return boolean-typed properties only for unambiguous tool names."""
+    declarations = {}
+    for t in tools or []:
+        fn = t.get("function", t) if isinstance(t, dict) else None
+        if not isinstance(fn, dict) or not isinstance(fn.get("name"), str):
+            continue
+        declarations.setdefault(fn["name"], []).append(fn)
+    out = {}
+    for name, fns in declarations.items():
+        if len(fns) != 1:
+            continue
+        params = fns[0].get("parameters")
+        props = params.get("properties") if isinstance(params, dict) else None
+        if isinstance(props, dict):
+            out[name] = {key for key, schema in props.items()
+                         if isinstance(schema, dict) and schema.get("type") == "boolean" and not _is_string_schema(schema)}
+    return out
+
+
+def _normalize_booleans(args, boolean_params):
+    for key, value in args.items():
+        if key in boolean_params and isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized == "true":
+                args[key] = True
+            elif normalized == "false":
+                args[key] = False
+    return args
+
+
 JSON_TOOL_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.S | re.I)
 
 
@@ -2023,6 +2054,7 @@ def _json_tool_call_fallback(text, tools):
     if len(matches) != 1:
         return None
     name, args = matches[0]
+    args = _normalize_booleans(args, _boolean_params(tools).get(name, set()))
     call = {"id": "call_" + uuid.uuid4().hex[:24], "type": "function",
             "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}}
     return "", [call]
@@ -2033,6 +2065,7 @@ def parse_tool_calls(text, tools=None):
     # arrays, objects) except where the tool's schema says the parameter is a string: there "42",
     # "true" or the body of a .json file must stay text (issue #14).
     strings = _string_params(tools)
+    booleans = _boolean_params(tools)
     calls = []
     for m in TOOL_RE.finditer(text):
         args = {}
@@ -2046,6 +2079,7 @@ def parse_tool_calls(text, tools=None):
                 args[p.group(1)] = json.loads(v)
             except ValueError:
                 args[p.group(1)] = v
+        args = _normalize_booleans(args, booleans.get(m.group(1).strip(), set()))
         calls.append({"id": "call_" + uuid.uuid4().hex[:24], "type": "function",
                       "function": {"name": m.group(1).strip(), "arguments": json.dumps(args, ensure_ascii=False)}})
     if calls:
