@@ -433,8 +433,17 @@ void perm32_cols(float *mat, uint32_t N, uint32_t headDim) {
 } // namespace
 
 bool Checkpoint::embed_exl3(uint32_t token, float *dst) const {
-  if (!exl3EmbedTrellis_) return false;
+  if (!exl3EmbedPlain_ && !exl3EmbedTrellis_) return false;
   if (token >= config_.vocab) throw Error("token id out of range");
+  if (exl3EmbedPlain_) {
+    const uint8_t *row = exl3EmbedPlain_ + uint64_t(token) * exl3EmbedPlainRow_ * sizeof(uint16_t);
+    for (uint32_t i = 0; i < exl3EmbedPlainRow_; ++i) {
+      uint16_t value;
+      std::memcpy(&value, row + uint64_t(i) * sizeof(uint16_t), sizeof(value));
+      dst[i] = bf16_to_f32(value);
+    }
+    return true;
+  }
   const auto &lut = mul1_lut();
   const uint32_t G = exl3EmbedGroups_; // 8
   const uint32_t K = exl3EmbedK_;      // 6
@@ -490,8 +499,12 @@ void Checkpoint::release_owned(const std::vector<std::string> &names, const void
 
 void Checkpoint::release_exl3_page_cache() const {
   if (!isExl3_) return;
-  const uint8_t *embBeg = reinterpret_cast<const uint8_t *>(exl3EmbedTrellis_);
-  const size_t embLen = embBeg ? size_t(config_.vocab) * exl3EmbedRowWords_ * sizeof(uint16_t) : 0;
+  const uint8_t *embBeg = exl3EmbedTrellis_
+                              ? reinterpret_cast<const uint8_t *>(exl3EmbedTrellis_)
+                              : reinterpret_cast<const uint8_t *>(exl3EmbedPlain_);
+  const size_t embLen = exl3EmbedTrellis_
+                            ? size_t(config_.vocab) * exl3EmbedRowWords_ * sizeof(uint16_t)
+                            : (exl3EmbedPlain_ ? size_t(config_.vocab) * exl3EmbedPlainRow_ * sizeof(uint16_t) : 0);
   for (const auto &sh : shards_) {
     if (sh.fd < 0 || !sh.base || sh.size == 0) continue;
     if (embBeg && embBeg >= sh.base && embBeg < sh.base + sh.size) {
@@ -726,6 +739,10 @@ void Checkpoint::load_exl3_dir(const std::filesystem::path &dir) {
     struct stat sb {};
     fstat(fd, &sb);
     std::size_t sz = std::size_t(sb.st_size);
+    if (sz < 8) {
+      ::close(fd);
+      throw Error("EXL3 safetensors shard too small: " + p.string());
+    }
     void *m = mmap(nullptr, sz, PROT_READ, MAP_SHARED, fd, 0);
     if (m == MAP_FAILED) {
       ::close(fd);
@@ -737,11 +754,16 @@ void Checkpoint::load_exl3_dir(const std::filesystem::path &dir) {
 
     uint64_t hdrLen = 0;
     std::memcpy(&hdrLen, base, 8);
+    if (hdrLen > uint64_t(sz - 8))
+      throw Error("EXL3 safetensors header out of range: " + p.string());
     json hdr = json::parse(base + 8, base + 8 + hdrLen);
     const uint8_t *dataBase = base + 8 + hdrLen;
+    const uint64_t dataSize = uint64_t(sz - 8 - std::size_t(hdrLen));
     for (auto &[name, info] : hdr.items()) {
       if (name == "__metadata__") continue;
       uint64_t o0 = info["data_offsets"][0], o1 = info["data_offsets"][1];
+      if (o0 > o1 || o1 > dataSize)
+        throw Error("EXL3 safetensors tensor data_offsets out of range: " + name);
       StTensor t;
       t.data = dataBase + o0;
       t.size = std::size_t(o1 - o0);
@@ -945,13 +967,27 @@ void Checkpoint::load_exl3_dir(const std::filesystem::path &dir) {
 
   // 1. Token embeddings (mmap'd EXL3 ngram_codec, decoded on-the-fly per token)
   {
-    const auto &et = st.at("model.language_model.embed_tokens.trellis");
-    const auto &es = st.at("model.language_model.embed_tokens.signs");
-    exl3EmbedTrellis_ = reinterpret_cast<const uint16_t *>(et.data);
-    exl3EmbedRowWords_ = uint32_t(et.shape[1]);
-    exl3EmbedGroups_ = uint32_t(es.shape[0]);
-    exl3EmbedK_ = (exl3EmbedRowWords_ / exl3EmbedGroups_ - 1u) / 16u;
-    exl3EmbedSigns_ = st.read_f32("model.language_model.embed_tokens.signs");
+    if (st.has("model.language_model.embed_tokens.trellis")) {
+      const auto &et = st.at("model.language_model.embed_tokens.trellis");
+      const auto &es = st.at("model.language_model.embed_tokens.signs");
+      exl3EmbedTrellis_ = reinterpret_cast<const uint16_t *>(et.data);
+      exl3EmbedRowWords_ = uint32_t(et.shape[1]);
+      exl3EmbedGroups_ = uint32_t(es.shape[0]);
+      exl3EmbedK_ = (exl3EmbedRowWords_ / exl3EmbedGroups_ - 1u) / 16u;
+      exl3EmbedSigns_ = st.read_f32("model.language_model.embed_tokens.signs");
+    } else if (st.has("model.language_model.embed_tokens.weight")) {
+      const auto &w = st.at("model.language_model.embed_tokens.weight");
+      const uint64_t expectedBytes = uint64_t(k.vocab) * k.hidden * sizeof(uint16_t);
+      if (w.dtype != "BF16" || w.shape.size() != 2 || w.shape[0] != k.vocab ||
+          w.shape[1] != k.hidden || w.size != expectedBytes)
+        throw Error("EXL3 plain embed_tokens.weight must be BF16 [vocab, hidden] with exact size");
+      exl3EmbedPlain_ = w.data;
+      exl3EmbedPlainRow_ = uint32_t(w.shape[1]);
+      std::fprintf(stderr, "exl3: plain BF16 embed_tokens.weight fallback (%llu rows x %llu)\n",
+                   (unsigned long long)w.shape[0], (unsigned long long)w.shape[1]);
+    } else {
+      throw Error("EXL3 missing both embed_tokens.trellis and embed_tokens.weight tensors");
+    }
     Weight w;
     w.name = "text.token_embedding";
     w.codec = Codec::EXL3;

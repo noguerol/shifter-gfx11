@@ -1,6 +1,22 @@
 // Shared EXL3 mul1 trellis decoding & H128 helpers for pure-Vulkan RDNA3 shaders.
 #include "common.glsl"
 
+// A 6 bpw lane ends on a 16-bit boundary after 8 symbols. Collect the
+// trailing 64 bits, including the previous lane's prefix for symbol 0.
+// A 16x16 tile is circular and occupies exactly 48 uint32 words.
+uint64_t exl3_lane6(uint64_t tileBase, uint lane) {
+  U32 tile = U32(tileBase);
+  uint i = (lane * 3u) >> 1u;
+  uint64_t pair = (uint64_t(tile.v[i]) << 32ul) | uint64_t(tile.v[i + 1u]);
+  if ((lane & 1u) != 0u) return pair;
+  uint prev = tile.v[i == 0u ? 47u : i - 1u];
+  return (uint64_t(prev) << 48ul) | (pair >> 16ul);
+}
+
+uint exl3_sym6(uint64_t bits, uint j) {
+  return uint(bits >> ((7u - j) * 6u)) & 0xFFFFu;
+}
+
 // Exact mul1 constants from exllamav3 codebook.cuh:
 //   k_inv = half(0x1eee) = 1774 / 262144 = 0.00676727294921875
 //   k_bias = half(0xc931) = -10.3828125

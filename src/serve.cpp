@@ -12,7 +12,10 @@
 
 #include "sampler.hpp"
 #include "hx_lookup.hpp"
+#include "adaptive_k.hpp"
+#include "mtp_extend.hpp"
 #include <cstdlib>
+#include <cstring>
 
 #include <nlohmann/json.hpp>
 
@@ -91,6 +94,13 @@ int serve_stdio(Model &m) {
   // whose first token the neural drafter also proposed.
   const std::string lookupMode = lookupEnv ? std::string(lookupEnv) : "";
   const bool useLookup = (lookupMode == "1" || lookupMode == "agree") && (m.is_qwen4() || m.is_inkling());
+  const char *extendEnv = std::getenv("HX_MTP_EXTEND");
+  const bool mtpExtend = extendEnv && std::string(extendEnv) == "1";
+  const char *adaptiveEnv = std::getenv("HX_ADAPTIVE_K");
+  const bool adaptiveEnabled = adaptiveEnv && std::strcmp(adaptiveEnv, "1") == 0 &&
+      m.is_qwen4() && m.spec_k() == 4 && !m.dspark_enabled();
+  const char *patient = std::getenv("HX_ADAPTIVE_PATIENT");
+  AdaptiveK adaptiveK(adaptiveEnabled, patient && std::string(patient) == "1");
   {
     const auto gm = m.gpu_memory();
     reply({{"ready", true}, {"vocab", m.config().vocab}, {"capacity", m.capacity()},
@@ -128,6 +138,7 @@ int serve_stdio(Model &m) {
                {"snapshot_bytes", m.snapshot_bytes()},
                {"caps", {{"force_token", true}, {"mem_info_live", true}}}});
       } else if (op == "reset") {
+        adaptiveK.reset();
         m.reset();
         lookup.clear();
         pendingTok.reset();
@@ -140,6 +151,7 @@ int serve_stdio(Model &m) {
         reply({{"ok", true}, {"pos", m.position()}, {"kv", kv}, {"cow", parent >= 0 && prefixPos > 0},
                {"bytes", m.snapshot_bytes()}});
       } else if (op == "restore") {
+        adaptiveK.reset();
         lookup.clear();
         bool ok = m.restore(r.value("slot", 0u));
         pendingTok.reset();
@@ -160,6 +172,7 @@ int serve_stdio(Model &m) {
         m.release_idle_slots();
         reply({{"ok", true}});
       } else if (op == "decode_batch") {
+        adaptiveK.reset();
         // F4 + M-A1 + M-A6: batched multi-slot decode sharing all dense, MoE (deduped), and head weights.
         auto slots = r.at("slots").get<std::vector<int32_t>>();
         auto ids = r.at("ids").get<std::vector<uint32_t>>();
@@ -203,6 +216,7 @@ int serve_stdio(Model &m) {
           reply({{"ok", true}, {"toks", toks}, {"ms", ms}, {"pos", m.position()}});
         }
       } else if (op == "decode_batch_spec") {
+        adaptiveK.reset();
         // Multi-slot speculative decode (B=2, K=1 => Tn=4 <= MaxVerify): shares all weights across
         // current tokens and K=1 lookahead drafts per slot with zero-copy GDN/PLE state swap on accept.
         auto slots = r.at("slots").get<std::vector<int32_t>>();
@@ -273,6 +287,7 @@ int serve_stdio(Model &m) {
           reply({{"ok", true}, {"toks", toks}, {"accepted", accepted}, {"ms", ms}, {"pos", m.position()}});
         }
       } else if (op == "decode_batch_spec_k") {
+        adaptiveK.reset();
         // MS5: general multi-slot K-draft speculative verify (B * (K+1) <= MaxVerify=8),
         // zero-copy GDN/PLE state swap on exact keep count per slot.
         auto slots = r.at("slots").get<std::vector<int32_t>>();
@@ -354,6 +369,7 @@ int serve_stdio(Model &m) {
                {"capacity", m.capacity()},
                {"pos", m.position()}});
       } else if (op == "feed") {
+        adaptiveK.reset();
         auto ids = r["ids"].get<std::vector<uint32_t>>();
         if (m.position() + ids.size() > m.capacity())
           throw std::runtime_error("context capacity exceeded");
@@ -413,6 +429,7 @@ int serve_stdio(Model &m) {
         }
         reply({{"pos", m.position()}, {"seconds", s}});
       } else if (op == "begin") {
+        adaptiveK.reset();
         sp = SampleParams{};
         sp.temperature = r.value("temperature", 0.0f);
         sp.topK = r.value("top_k", 0u);
@@ -502,6 +519,8 @@ int serve_stdio(Model &m) {
         if (m.spec_k() > 0 && m.position() > 0 && maxNew > 1 && remCap > 1)
           K = std::min({m.spec_k(), m.max_verify() - 1, maxNew - 1, remCap - 1});
         K0 = K;
+        const bool adaptiveEligible = adaptiveEnabled && sp.temperature <= 0.f &&
+            sp.presence == 0.f && sp.repetition == 1.0f;
         if (K == 0) {
           m.step(tok0);
           if (useLookup) lookup.append({&tok0, 1});
@@ -526,12 +545,14 @@ int serve_stdio(Model &m) {
         float cumConf = 1.0f;
         std::span<const uint32_t> copied;
         const bool agreeMode = lookupMode == "agree";
+        // Approximate kernels may change tokens; this opt-in only adjusts K, not sampling.
         // Qwen: a fourth draft pays off on literal copies and loses on prose.
         const bool wide = !m.is_qwen4() || !useLookup || !streakNeed || streak >= streakNeed;
         if (useLookup && sp.temperature <= 0.f && !agreeMode && wide)
-          copied = lookup.propose(tok0, K);
-        // A wide Qwen verify is profitable for copies but can waste a fourth
-        // MTP pass on prose. Limit only the neural path, not the matcher.
+          copied = lookup.propose(tok0, K0);
+        // Adaptive K and the existing Qwen lookup cap apply only to neural drafts,
+        // after lookup has had the full legal width available.
+        K = adaptiveEligible && copied.empty() ? adaptiveK.limit(K0) : K0;
         if (useLookup && m.is_qwen4() && copied.empty()) K = std::min(K, 3u);
         if (!copied.empty() || m.dspark_enabled()) {
           auto props = copied.empty() ? m.dspark_draft_block(tok0, K)
@@ -545,10 +566,12 @@ int serve_stdio(Model &m) {
             if (stop.count(dtok)) break;
           }
         } else if (sp.temperature <= 0.f && sp.presence == 0.f && sp.repetition == 1.0f) {
+          const bool extendCandidate = mtpExtend && m.is_qwen4() && m.spec_k() == 4 &&
+                                       !agreeMode && K >= 3;
           for (uint32_t d = 0; d < K; ++d) {
             float peak = 1.0f;
             uint32_t dtok = m.mtp_draft_greedy(cur, m.position() - 1 + d, d > 0, useShort,
-                                               useConf ? &peak : nullptr);
+                                               (useConf || (d == 0 && extendCandidate)) ? &peak : nullptr);
             if (useConf) {
               cumConf *= peak;
               float dropThr = (d == 0) ? specConf[2] : specConf[1];
@@ -562,6 +585,9 @@ int serve_stdio(Model &m) {
             cur = dtok;
             if (stop.count(dtok)) break;
             if (useConf && specConf[0] > 0.f && cumConf < specConf[0]) break;
+            if (d == 0 && extendCandidate &&
+                mtp_extend_guard(peak, maxNew, remCap, m.max_verify()))
+              K = 6;
           }
         } else {
           for (uint32_t d = 0; d < K; ++d) {
@@ -688,6 +714,7 @@ int serve_stdio(Model &m) {
         reply({{"toks", outToks}, {"consumed", outConsumed},
                {"pos", m.position()}, {"drafted", drafted}, {"accepted", accepted},
                {"lookup", widened}, {"streak", streak}});
+        if (adaptiveEligible && copied.empty()) adaptiveK.round(K0, drafted, accepted, widened);
         streak = accepted == drafted ? streak + 1 : 0;
       } else if (op == "take_pending") {
         // Hand a request from the single-slot next_spec protocol to the

@@ -66,6 +66,9 @@ MB_LONG_PROMPT_TOKENS = int(os.environ.get("HX_MB_LONG_PROMPT_TOKENS", "32768"))
 MB_MAX_ACTIVE_TOKENS = int(os.environ.get("HX_MB_MAX_ACTIVE_TOKENS", "150000"))
 MB_OUTPUT_RESERVE = int(os.environ.get("HX_MB_OUTPUT_RESERVE", "8192"))
 MB_MIN_FREE_MIB = int(os.environ.get("HX_MB_MIN_FREE_MIB", "1536"))
+# Opt in to shorter first-token latency at the cost of more feed calls.
+MB_SHORT_PREFILL = os.environ.get("HX_MB_SHORT_PREFILL", "0") == "1"
+MB_PIN_PRIORITY = os.environ.get("HX_MB_PIN_PRIORITY") == "1"
 # Fair decode time slice per prefill chunk in multi-batch mode: after a prefill
 # chunk, run decode rounds until their elapsed time reaches this multiple of the
 # chunk time (capped by max rounds). Prevents 1 token/slot per prefill chunk
@@ -175,6 +178,45 @@ def _mb_reserved_tokens(req):
     cur = max(len(req["prompt"]), int(req.get("pos", 0)))
     want = min(max(0, int(req["limit"]) - int(req.get("emitted", 0))), MB_OUTPUT_RESERVE)
     return cur + want
+
+
+def _mb_priority_pin(pinned, prompt):
+    """Return the first slot whose tokens are the longest proper prompt prefix."""
+    best_slot, best_length = None, 0
+    for slot, info in list(pinned.items()):
+        tokens = info.get("tokens", [])
+        length = len(tokens)
+        if (best_length < length < len(prompt) and (length < 8 or tokens[:8] == prompt[:8])
+                and tokens == prompt[:length]):
+            best_slot, best_length = slot, length
+    return best_slot, best_length
+
+
+def _mb_pick_prefill(prefilling, pinned=None):
+    """Prefer least remaining work, with oldest-first fairness after eight skips."""
+    oldest = prefilling[0]
+    if len(prefilling) == 1:
+        oldest["prefill_skips"] = 0
+        return oldest
+    if not MB_SHORT_PREFILL:
+        return oldest
+    skips = oldest.get("prefill_skips", 0)
+    if skips >= 8:
+        oldest["prefill_skips"] = 0
+        return oldest
+
+    def remaining(record):
+        work = len(record["prompt"]) - record["pos"]
+        if (pinned is not None and record.get("state") == "prefill_init"
+                and len(record["prompt"]) <= 2048):
+            _, prefix = _mb_priority_pin(pinned, record["prompt"])
+            if prefix >= 64:
+                work = min(work, len(record["prompt"]) - prefix)
+        return work
+
+    chosen = min(prefilling, key=remaining)
+    oldest["prefill_skips"] = 0 if chosen is oldest else skips + 1
+    return chosen
 
 
 def model_fingerprint(path):
@@ -1517,11 +1559,11 @@ class Engine:
                 self.active = {}
                 self.live_owner = "active"
                 self.fg_saved_tokens = None
-                # M-A2: feed at most ONE 512-tok chunk of the oldest prefilling request so decoding never freezes
+                # Select one prefill per iteration, then give ready decoders a time slice.
                 prefill_s = 0.0
                 if prefilling:
                     t_pre = time.perf_counter()
-                    pr = prefilling[0]
+                    pr = _mb_pick_prefill(prefilling, self.pinned if MB_PIN_PRIORITY else None)
                     try:
                         sr = self.call(op="select_slot", slot=pr["slot"])
                         self._mb_live_slot = int(sr.get("slot", pr["slot"]))
@@ -1582,7 +1624,9 @@ class Engine:
                         with self._mb_cond:
                             n_dec = sum(1 for r in self._mb_reqs.values() if r["state"] == "decode" and not r["cancel"])
                         if n_dec == 0:
-                            step_chunk = len(pr["prompt"]) - 1
+                            # Bound the first feed too, so requests arriving during it
+                            # can be considered before the entire prompt has been fed.
+                            step_chunk = self._mb_chunk if MB_SHORT_PREFILL else len(pr["prompt"]) - 1
                         elif os.environ.get("HX_MB_DYNAMIC_CHUNK", "1") == "1":
                             dyn = 128 if n_dec >= 3 else (256 if n_dec == 2 else self._mb_chunk)
                             step_chunk = min(self._mb_chunk, dyn)
@@ -1987,6 +2031,37 @@ def _string_params(tools):
     return out
 
 
+def _boolean_params(tools):
+    """Return boolean-typed properties only for unambiguous tool names."""
+    declarations = {}
+    for t in tools or []:
+        fn = t.get("function", t) if isinstance(t, dict) else None
+        if not isinstance(fn, dict) or not isinstance(fn.get("name"), str):
+            continue
+        declarations.setdefault(fn["name"], []).append(fn)
+    out = {}
+    for name, fns in declarations.items():
+        if len(fns) != 1:
+            continue
+        params = fns[0].get("parameters")
+        props = params.get("properties") if isinstance(params, dict) else None
+        if isinstance(props, dict):
+            out[name] = {key for key, schema in props.items()
+                         if isinstance(schema, dict) and schema.get("type") == "boolean" and not _is_string_schema(schema)}
+    return out
+
+
+def _normalize_booleans(args, boolean_params):
+    for key, value in args.items():
+        if key in boolean_params and isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized == "true":
+                args[key] = True
+            elif normalized == "false":
+                args[key] = False
+    return args
+
+
 JSON_TOOL_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.S | re.I)
 
 
@@ -2023,6 +2098,7 @@ def _json_tool_call_fallback(text, tools):
     if len(matches) != 1:
         return None
     name, args = matches[0]
+    args = _normalize_booleans(args, _boolean_params(tools).get(name, set()))
     call = {"id": "call_" + uuid.uuid4().hex[:24], "type": "function",
             "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}}
     return "", [call]
@@ -2033,6 +2109,7 @@ def parse_tool_calls(text, tools=None):
     # arrays, objects) except where the tool's schema says the parameter is a string: there "42",
     # "true" or the body of a .json file must stay text (issue #14).
     strings = _string_params(tools)
+    booleans = _boolean_params(tools)
     calls = []
     for m in TOOL_RE.finditer(text):
         args = {}
@@ -2046,6 +2123,7 @@ def parse_tool_calls(text, tools=None):
                 args[p.group(1)] = json.loads(v)
             except ValueError:
                 args[p.group(1)] = v
+        args = _normalize_booleans(args, booleans.get(m.group(1).strip(), set()))
         calls.append({"id": "call_" + uuid.uuid4().hex[:24], "type": "function",
                       "function": {"name": m.group(1).strip(), "arguments": json.dumps(args, ensure_ascii=False)}})
     if calls:

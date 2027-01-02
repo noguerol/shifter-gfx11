@@ -42,6 +42,23 @@ Only one request runs at a time; ephemeral background utility prompts (such as t
 
 ---
 
+## Interruptible multi-batch prefill
+
+Set `HX_MB_SHORT_PREFILL=1` for interactive workloads using continuous batching.
+This caps each prefill step at `HX_PREFILL_CHUNK` (default 512, minimum 128)
+even before a decoder is active. The scheduler reconsiders admitted prompts
+between steps and favors the fewest input tokens left. Ties use arrival order.
+After eight bypasses the oldest prefill gets a turn. By default a new request
+is ranked by its full length. Also set `HX_MB_PIN_PRIORITY=1` to discount
+the longest matching pinned prefix (at least 64 tokens, strictly shorter
+than the prompt) for initial prompts of up to 2048 tokens under contention.
+This is an estimate only. A failed restore still falls back to fresh prefill.
+
+This option trades single-request throughput for latency under mixed loads.
+It does not interrupt an in-flight GPU dispatch or change slot admission.
+With the option unset, prefill stays in arrival order and can feed a whole
+prompt when no decoder is active.
+
 ## Thinking and sampling parameters
 
 - **Qwen4-35B-A3B** ([`chrisjaustin/Qwen4-35B-A3B-SHI4-GGUF`](https://huggingface.co/chrisjaustin/Qwen4-35B-A3B-SHI4-GGUF)) supports both binary `enable_thinking` (`true`/`false`) and OpenAI `reasoning_effort` (`"none"`/`"off"`/`"disabled"` → `"off"`, `"minimal"`/`"low"` → `"low"`, `"medium"`/`"high"` → `"high"`, `"xhigh"`/`"max"` → `"xhigh"`), top-level or inside `chat_template_kwargs` / `reasoning.effort`.
