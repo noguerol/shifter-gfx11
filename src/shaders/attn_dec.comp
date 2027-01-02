@@ -1,7 +1,8 @@
 #version 460
-// Decode attention, GQA-shared: workgroup (KV head, CHUNK-position chunk)
+// Decode attention, GQA-shared: workgroup (KV head, CHUNK-position chunk, token row)
 // handles all G = nh/nkv query heads of that KV head, so each K row and V
-// element is read once.
+// element is read once. Z selects a token with n equal to base count plus row; q and part
+// advance by nh*256*4 and nh*chunks*258*4 bytes per row, respectively.
 // RDNA3 optimizations:
 // - Coalesced 32-lane-per-key K reads: each lane holds 8 Q dims in FP32
 //   registers (zero LDS reads for Q) and loads one contiguous 16-byte H8
@@ -36,13 +37,19 @@ shared float red[G][8];
 shared float os[G][256];
 
 void main() {
-  uint kvh = gl_WorkGroupID.x, chunk = gl_WorkGroupID.y, t = gl_LocalInvocationID.x;
+  uint kvh = gl_WorkGroupID.x, chunk = gl_WorkGroupID.y, row = gl_WorkGroupID.z;
+  uint t = gl_LocalInvocationID.x;
   uint sg = gl_SubgroupID, lane = gl_SubgroupInvocationID;
+  uint n = p.n + row;
+  uint64_t qBase = p.q + uint64_t(row) * p.nh * 256u * 4u;
+  uint64_t partBase = p.part + uint64_t(row) * p.nh * p.chunks * 258u * 4u;
+  // Uniformly skip chunks beyond this token before barriers or n - chunk*CHUNK.
+  if (chunk * CHUNK >= n) return;
 
   // Stage FP32 Q once per WG into os[h][d*32 + lane] (bank-conflict-free, frees 56 VGPRs -> 16 waves/SIMD).
   if (sg == 0u) {
     [[unroll]] for (uint h = 0; h < G; ++h) {
-      F4 Q4 = F4(p.q + uint64_t((kvh * G + h) * 256u + lane * 8u) * 4u);
+      F4 Q4 = F4(qBase + uint64_t((kvh * G + h) * 256u + lane * 8u) * 4u);
       vec4 a = Q4.v[0], b = Q4.v[1];
       os[h][0u * 32u + lane] = a.x; os[h][1u * 32u + lane] = a.y;
       os[h][2u * 32u + lane] = a.z; os[h][3u * 32u + lane] = a.w;
@@ -63,7 +70,7 @@ void main() {
     H8 k[4];
     [[unroll]] for (uint u = 0; u < 4u; ++u) {
       uint pos = pos0 + p0 + u;
-      if (pos < p.n) k[u] = KVQ8 == 2u ? h8_of(kvq4_ld8(kB + uint64_t(pos) * KVQ4_ROW, lane)) : (KVQ8 == 1u ? h8_of(kvq8_ld8(kB + uint64_t(pos) * KVQ8_ROW, lane)) : K.v[pos * 32u + lane]);
+      if (pos < n) k[u] = KVQ8 == 2u ? h8_of(kvq4_ld8(kB + uint64_t(pos) * KVQ4_ROW, lane)) : (KVQ8 == 1u ? h8_of(kvq8_ld8(kB + uint64_t(pos) * KVQ8_ROW, lane)) : K.v[pos * 32u + lane]);
     }
     for (uint h = 0u; h < G; ++h) {
       float q0 = os[h][0u * 32u + lane], q1 = os[h][1u * 32u + lane];
@@ -72,7 +79,7 @@ void main() {
       float q6 = os[h][6u * 32u + lane], q7 = os[h][7u * 32u + lane];
       [[unroll]] for (uint u = 0; u < 4u; ++u) {
         uint pos = pos0 + p0 + u;
-        if (pos < p.n) {
+        if (pos < n) {
           f16vec4 ka = k[u].a, kb = k[u].b;
           float s = fma(q0, float(ka.x), 0.0);
           s = fma(q1, float(ka.y), s);
@@ -104,14 +111,14 @@ void main() {
   uint j = sg * 16u + lane;
   uint pos = chunk * CHUNK + j;
   [[unroll]] for (uint h = 0; h < G; ++h) {
-    float e = (lane < 16u && pos < p.n) ? exp2(mySc[h] - m[h]) : 0.0;
+    float e = (lane < 16u && pos < n) ? exp2(mySc[h] - m[h]) : 0.0;
     if (lane < 16u) pr[h][j] = e;
     float s = subgroupAdd(e);
     if (subgroupElect()) red[h][sg] = s;
   }
   barrier();
 
-  uint count = min(CHUNK, p.n - chunk * CHUNK);
+  uint count = min(CHUNK, n - chunk * CHUNK);
   uint64_t vB = p.vcache + (uint64_t(kvh) * p.capacity + chunk * CHUNK) * KVROW;
   F16V2 V = F16V2(vB);
   if (KVQ8 != 0u) {
@@ -157,7 +164,7 @@ void main() {
     }
     if (qt == 0u)
       [[unroll]] for (uint h = 0; h < G; ++h) {
-        F32 part = F32(p.part + (uint64_t(kvh * G + h) * p.chunks + chunk) * 258 * 4);
+        F32 part = F32(partBase + (uint64_t(kvh * G + h) * p.chunks + chunk) * 258u * 4u);
         if (t == 0) {
           float l = 0.0;
           [[unroll]] for (uint k = 0; k < 8; ++k) l += red[h][k];
@@ -202,7 +209,7 @@ void main() {
   barrier();
   if (hf == 0)
     [[unroll]] for (uint h = 0; h < G; ++h) {
-      F32 part = F32(p.part + (uint64_t(kvh * G + h) * p.chunks + chunk) * 258 * 4);
+      F32 part = F32(partBase + (uint64_t(kvh * G + h) * p.chunks + chunk) * 258u * 4u);
       if (t == 0) {
         float l = 0.0;
         [[unroll]] for (uint k = 0; k < 8; ++k) l += red[h][k];

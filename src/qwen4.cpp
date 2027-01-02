@@ -1678,12 +1678,18 @@ void Model::qwen4_record_qsa_layer(const std::string &p, uint32_t attnIdx, uint6
         gpu_.dispatch(pipe_["attn_merge"], mg, c.heads);
       } else {
         const uint32_t chunks = (maxPos + AttnChunk - 1) / AttnChunk;
-        if (gpu_.info().cooperativeMatrix) {
+        static const bool verifyPerRow = [] {
+          const char *value = std::getenv("HX_DENSE_VERIFY_PER_ROW");
+          return value && std::strcmp(value, "1") == 0;
+        }();
+        if (verifyPerRow) {
+          AttnPush at{R("q"), kc, vc, R("part"), c.heads, c.kvHeads, pos0 + 1u, opt_.capacity, chunks};
+          gpu_.dispatch(pipe_["attn_dec"], at, c.kvHeads, chunks, T);
+        } else if (gpu_.info().cooperativeMatrix) {
           AttnPush at{R("q"), kc, vc, R("part"), c.heads, c.kvHeads, pos0, opt_.capacity, chunks};
           gpu_.dispatch(pipe_.at("attn_dec_b" + std::to_string(T)), at, c.kvHeads, chunks);
         } else {
-          // RDNA2: one attn_dec dispatch per verify token. chunksT <= chunks so
-          // attn_dec.comp:108 (p.n - chunk*CHUNK) never underflows.
+          // RDNA2 default: dispatch only the visible chunks for each token.
           for (uint32_t t = 0; t < T; ++t) {
             const uint32_t nt = pos0 + t + 1;
             const uint32_t chunksT = (nt + AttnChunk - 1) / AttnChunk;
