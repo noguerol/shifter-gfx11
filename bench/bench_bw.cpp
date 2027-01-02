@@ -15,12 +15,11 @@ int main(int argc, char **argv) {
   const uint reps = argc > 1 ? uint(std::atoi(argv[1])) : 5;
   Gpu gpu(true);
   Pipeline bw = gpu.pipeline("build/spv/bench_bw.spv", sizeof(Push));
-  const uint stride = 256u * 64u; // uvec4 per workgroup (16 KiB)
   double best = 0, worst = 1e9, sum = 0;
   for (uint pass = 0; pass < reps; ++pass) {
     // 1 GiB working set: far beyond the 2 MB L2. Fresh buffer per pass defeats page-cache luck.
     const uint64_t groups = 4096, bytes = groups * 256u * 64u * 16u;
-    Buffer src = gpu.alloc(bytes, "bw-src"), dst = gpu.alloc(groups * 16, "bw-dst");
+    Buffer src = gpu.alloc(bytes, "bw-src"), dst = gpu.alloc(groups * 32, "bw-dst");
     std::printf("src=%llx dst=%llx\n",(unsigned long long)src.address,(unsigned long long)dst.address);
     gpu.fill_zero(src); std::printf("fill src ok\n");
     gpu.fill_zero(dst); std::printf("fill dst ok\n");

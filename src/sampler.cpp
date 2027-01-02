@@ -78,23 +78,39 @@ SparseDist sample_dist(std::span<const float> logits, std::span<const uint32_t> 
                        const SampleParams &p, const std::unordered_set<uint32_t> &seen) {
   const uint32_t n = uint32_t(logits.size());
   const bool mapped = !idMap.empty();
+  const bool penalties = (p.repetition != 1.0f && p.repetition > 0.0f) || p.presence != 0.0f;
+  auto penalize = [&](float v) {
+    if (p.repetition != 1.0f && p.repetition > 0.0f)
+      v = (v < 0.0f) ? (v * p.repetition) : (v / p.repetition);
+    if (p.presence != 0.0f)
+      v -= p.presence;
+    return v;
+  };
+  std::vector<float> adjusted;
+  bool sparseAdjusted = false;
+  // Sparse unmapped sets are cheaper to apply once than to hash-probe per candidate.
+  if (!mapped && penalties && n >= 2048 && seen.size() <= n / 8) {
+    sparseAdjusted = true;
+    if (!seen.empty()) {
+      adjusted.assign(logits.begin(), logits.end());
+      for (uint32_t i : seen)
+        if (i < n) {
+          adjusted[i] = penalize(adjusted[i]);
+        }
+      logits = adjusted;
+    }
+  }
   auto tokId = [&](uint32_t i) -> uint32_t { return mapped ? idMap[i] : i; };
   auto value = [&](uint32_t i) -> float {
     float v = logits[i];
-    if ((p.repetition != 1.0f && p.repetition > 0.0f) || p.presence != 0.0f) {
-      if (seen.count(tokId(i))) {
-        if (p.repetition != 1.0f && p.repetition > 0.0f)
-          v = (v < 0.0f) ? (v * p.repetition) : (v / p.repetition);
-        if (p.presence != 0.0f)
-          v -= p.presence;
-      }
-    }
+    if (penalties && !sparseAdjusted && seen.count(tokId(i)))
+      v = penalize(v);
     return v;
   };
   SparseDist out;
 #if defined(__x86_64__) && defined(__GNUC__)
   static const bool avx = __builtin_cpu_supports("avx512f") && !std::getenv("HX_SCALAR");
-  const bool plain = p.presence == 0.f && p.repetition == 1.f;
+  const bool plain = sparseAdjusted || (p.presence == 0.0f && p.repetition == 1.0f);
 #endif
   if (p.temperature <= 0) {
 #if defined(__x86_64__) && defined(__GNUC__)

@@ -135,6 +135,8 @@ private:
   uint32_t exl3EmbedRowWords_ = 0;
   uint32_t exl3EmbedGroups_ = 0;
   uint32_t exl3EmbedK_ = 0;
+  const uint8_t *exl3EmbedPlain_ = nullptr; // plain BF16 embed_tokens.weight fallback
+  uint32_t exl3EmbedPlainRow_ = 0;
   std::vector<float> exl3EmbedSigns_;
 
   const uint8_t *base_ = nullptr;

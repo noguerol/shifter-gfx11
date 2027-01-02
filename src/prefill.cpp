@@ -523,14 +523,14 @@ void Model::prefill_multimodal(const std::vector<uint32_t> &ids,
   qwen4_prefill(ids, &images);
 }
 
-// Consume `ids` from position(); the logits of the last one become current.
-void Model::prefill(const std::vector<uint32_t> &ids) {
+// Consume ids from position(). By default the final logits become current.
+void Model::prefill(const std::vector<uint32_t> &ids, bool needLogits) {
   if (isInkling_) {
     inkling_prefill(ids);
     return;
   }
   if (isQwen4_) {
-    qwen4_prefill(ids);
+    qwen4_prefill(ids, nullptr, needLogits);
     return;
   }
   const auto &c = ck_.config();

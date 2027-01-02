@@ -27,11 +27,12 @@ int lut8_int(uint c) {
   return v >= 128 ? v - 256 : v;
 }
 
-uint pack4_lut8(uint c0, uint c1, uint c2, uint c3) {
-  return lut8_byte(c0)
-       | (lut8_byte(c1) << 8u)
-       | (lut8_byte(c2) << 16u)
-       | (lut8_byte(c3) << 24u);
+// Each table entry packs two neighboring decoded LUT bytes. This halves
+// lookup work; the shared table is initialized cooperatively by the workgroup.
+shared uint pairs[64];
+
+uint pack4(uint x) {
+  return pairs[x & 63u] | (pairs[(x >> 6u) & 63u] << 16u);
 }
 
 // Sparse path helper (runtime j)
@@ -49,6 +50,11 @@ uint code32_at(uint w0, uint w1, uint w2, uint j) {
 }
 
 void main() {
+  uint i = gl_LocalInvocationIndex;
+  if (i < 64u) pairs[i] = lut8_byte(i & 7u) | (lut8_byte(i >> 3u) << 8u);
+  // All invocations, including those with no table entry, wait for initialization.
+  barrier();
+
   uint lane = gl_SubgroupInvocationID;
   uint r = gl_WorkGroupID.x * 4u + gl_SubgroupID;
   if (r >= p.rowsPerExpert) return;
@@ -69,14 +75,14 @@ void main() {
 
     // Exact branchless bit extraction for all 32 3-bit codes in (w0, w1, w2):
     // j=0..9 in w0; j=10 spans w0[31:30]|w1[0]; j=11..20 in w1[30:1]; j=21 spans w1[31]|w2[1:0]; j=22..31 in w2[31:2]
-    int q0 = int(pack4_lut8(w0 & 7u,         (w0 >> 3u) & 7u,  (w0 >> 6u) & 7u,  (w0 >> 9u) & 7u));
-    int q1 = int(pack4_lut8((w0 >> 12u) & 7u,(w0 >> 15u) & 7u, (w0 >> 18u) & 7u, (w0 >> 21u) & 7u));
-    int q2 = int(pack4_lut8((w0 >> 24u) & 7u,(w0 >> 27u) & 7u, ((w0 >> 30u) | (w1 << 2u)) & 7u, (w1 >> 1u) & 7u));
-    int q3 = int(pack4_lut8((w1 >> 4u) & 7u, (w1 >> 7u) & 7u,  (w1 >> 10u) & 7u, (w1 >> 13u) & 7u));
-    int q4 = int(pack4_lut8((w1 >> 16u) & 7u,(w1 >> 19u) & 7u, (w1 >> 22u) & 7u, (w1 >> 25u) & 7u));
-    int q5 = int(pack4_lut8((w1 >> 28u) & 7u,((w1 >> 31u) | (w2 << 1u)) & 7u, (w2 >> 2u) & 7u, (w2 >> 5u) & 7u));
-    int q6 = int(pack4_lut8((w2 >> 8u) & 7u, (w2 >> 11u) & 7u, (w2 >> 14u) & 7u, (w2 >> 17u) & 7u));
-    int q7 = int(pack4_lut8((w2 >> 20u) & 7u,(w2 >> 23u) & 7u, (w2 >> 26u) & 7u, (w2 >> 29u) & 7u));
+    int q0 = int(pack4(w0));
+    int q1 = int(pack4(w0 >> 12u));
+    int q2 = int(pack4((w0 >> 24u) | (w1 << 8u)));
+    int q3 = int(pack4(w1 >> 4u));
+    int q4 = int(pack4(w1 >> 16u));
+    int q5 = int(pack4((w1 >> 28u) | (w2 << 4u)));
+    int q6 = int(pack4(w2 >> 8u));
+    int q7 = int(pack4(w2 >> 20u));
 
     [[unroll]] for (uint t = 0u; t < EXACT_T; ++t) {
       V4U X4 = V4U(p.a8 + uint64_t(t) * p.a8Stride + A8_CODES);

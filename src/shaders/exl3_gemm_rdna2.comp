@@ -132,7 +132,12 @@ void main() {
     Ap[d0 + 0u] = nxa0.x; Ap[d0 + 1u] = nxa0.y; Ap[d0 + 2u] = nxa0.z; Ap[d0 + 3u] = nxa0.w;
 
     [[unroll]] for (uint kti = 0u; kti < 4u; ++kti) {
-      if (BITS == 4u) {
+      if (BITS == 6u) {
+        uint64_t bits6 = exl3_lane6(wTileBase + uint64_t(kt + kti) * kTileStepBytes, lane);
+        store_i8_quads(exl3_sym6(bits6, 0u), exl3_sym6(bits6, 1u), exl3_sym6(bits6, 2u), exl3_sym6(bits6, 3u),
+                       exl3_sym6(bits6, 4u), exl3_sym6(bits6, 5u), exl3_sym6(bits6, 6u), exl3_sym6(bits6, 7u),
+                       sg, lane, kti);
+      } else if (BITS == 4u) {
         uint b = ntw[kti];
         uint a = subgroupShuffle(b, shuf4);
         uint s = (b >> 20u) | (a << 12u);

@@ -1,6 +1,8 @@
 // Qwen4-35B-A3B (Hyper-Connections + GDN sigmoid + QSA Lightning Indexer +
 // SSD-backed PLE n-gram embeddings + built-in QSA/HC MTP) on Vulkan.
 #include "model.hpp"
+#include "decode_topk.hpp"
+#include "qsa_verify.hpp"
 
 #include <algorithm>
 #include <array>
@@ -124,6 +126,15 @@ bool q4_window_enabled() {
     return e && std::strcmp(e, "1") == 0;
   }();
   return enabled;
+}
+
+bool q4_i8_wide(uint32_t rows, uint32_t k, uint32_t n) {
+  static const bool enabled = []() {
+    const char *e = std::getenv("HX_SHORT_I8_WIDE");
+    return e && std::strcmp(e, "1") == 0;
+  }();
+  // The larger tile's epilogue pipelines four outlier reads; opt in for short expanding projections.
+  return rows >= 128u || (enabled && n > k && rows >= 24u && rows <= 64u);
 }
 
 const char *q4_topk_key(uint32_t pools, uint32_t stride) {
@@ -279,13 +290,13 @@ void Model::qwen4_init(const std::filesystem::path &spv) {
     pipe_["exl3_qgu_s_r0"] = mk("exl3_quant_gu", sizeof(Exl3QuantGuPush), {0u, 0u, 0u});
     pipe_["exl3_qgu_s_r1"] = mk("exl3_quant_gu", sizeof(Exl3QuantGuPush), {0u, 0u, 1u});
     pipe_["exl3_qgu_t_h_r0"] = mk("exl3_quant_gu", sizeof(Exl3QuantGuPush), {1u, 1u, 0u});
-    // shifter-gfx11: 2 bpw and 2.5 bpw (key suffix "h") trellis rates, as used by the lower-bpw checkpoints.
-    for (uint32_t b : {2u, 3u, 4u, 5u}) {
+    // EXL3 integer and half-integer trellis rates (key suffix "h").
+    for (uint32_t b : {2u, 3u, 4u, 5u, 6u, 8u}) {
       std::string sb = std::to_string(b);
       for (uint32_t hf : {0u, 1u}) {
-        if (hf && b != 2u) continue;
+        if (hf && b != 2u && b != 3u) continue;
         std::string sh = sb + (hf ? "h" : "");
-        pipe_["exl3_gemv_" + sh + "_r0"] = mk("exl3_gemv", sizeof(Exl3GemvPush), {b, 0u, 0u, 1u, hf});
+        if (b != 8u) pipe_["exl3_gemv_" + sh + "_r0"] = mk("exl3_gemv", sizeof(Exl3GemvPush), {b, 0u, 0u, 1u, hf});
         pipe_["exl3_gemv_" + sh + "_r1"] = mk("exl3_gemv", sizeof(Exl3GemvPush), {b, 1u, 0u, 1u, hf});
         for (uint32_t ft : {2u, 3u, 4u, 5u, 6u, 7u, 8u}) {
           std::string sft = std::to_string(ft);
@@ -295,9 +306,9 @@ void Model::qwen4_init(const std::filesystem::path &spv) {
         }
       }
     }
-    for (uint32_t b : {2u, 3u, 4u}) {
+    for (uint32_t b : {2u, 3u, 4u, 6u}) {
       for (uint32_t hf : {0u, 1u}) {
-        if (hf && b != 2u) continue;
+        if (hf && b != 2u && b != 3u) continue;
       std::string sb = std::to_string(b) + (hf ? "h" : "");
       pipe_["exl3_gemv_b2_" + sb + "_r0"] = mk("exl3_gemv_b", sizeof(Exl3GemvBPush), {b, 2u, 0u, 0u, 1u, hf});
       pipe_["exl3_gemv_b2_" + sb + "_r1"] = mk("exl3_gemv_b", sizeof(Exl3GemvBPush), {b, 2u, 1u, 0u, 2u, hf});
@@ -308,7 +319,7 @@ void Model::qwen4_init(const std::filesystem::path &spv) {
       if (hasCoop) {
         pipe_["exl3_gemm_" + sb + "_64_h"] = mk("exl3_gemm", sizeof(Exl3GemmPush), {b, 64u, 1u, hf});
         pipe_["exl3_gemm_" + sb + "_128_h"] = mk("exl3_gemm", sizeof(Exl3GemmPush), {b, 128u, 1u, hf});
-      } else {
+      } else if (!hf || b != 3u) {
         pipe_["exl3_gemm_" + sb + "_64_h"] = mk("exl3_gemm_rdna2", sizeof(Exl3GemmPush), {b, 64u, 1u});
       }
       }
@@ -1451,7 +1462,7 @@ void Model::qwen4_linear(const std::string &name, uint64_t in, uint32_t T, uint6
   gpu_.dispatch(pipe_["outlier_gather"], ga, (N + 31u) / 32u, K / 32u);
   gpu_.barrier();
 
-  const bool use128 = gpu_.info().cooperativeMatrix && (T >= 128u);
+  const bool use128 = gpu_.info().cooperativeMatrix && q4_i8_wide(T, K, N);
   const std::string gp = use128
       ? (K > 4096u ? "gemm_i8_128_8k" : (outFp16 ? "gemm_i8_128_h" : "gemm_i8_128"))
       : (K > 4096u ? "gemm8_32_8k" : (outFp16 ? "gemm8_32_h" : "gemm8_32"));
@@ -1678,12 +1689,18 @@ void Model::qwen4_record_qsa_layer(const std::string &p, uint32_t attnIdx, uint6
         gpu_.dispatch(pipe_["attn_merge"], mg, c.heads);
       } else {
         const uint32_t chunks = (maxPos + AttnChunk - 1) / AttnChunk;
-        if (gpu_.info().cooperativeMatrix) {
+        static const bool verifyPerRow = [] {
+          const char *value = std::getenv("HX_DENSE_VERIFY_PER_ROW");
+          return value && std::strcmp(value, "1") == 0;
+        }();
+        if (verifyPerRow) {
+          AttnPush at{R("q"), kc, vc, R("part"), c.heads, c.kvHeads, pos0 + 1u, opt_.capacity, chunks};
+          gpu_.dispatch(pipe_["attn_dec"], at, c.kvHeads, chunks, T);
+        } else if (gpu_.info().cooperativeMatrix) {
           AttnPush at{R("q"), kc, vc, R("part"), c.heads, c.kvHeads, pos0, opt_.capacity, chunks};
           gpu_.dispatch(pipe_.at("attn_dec_b" + std::to_string(T)), at, c.kvHeads, chunks);
         } else {
-          // RDNA2: one attn_dec dispatch per verify token. chunksT <= chunks so
-          // attn_dec.comp:108 (p.n - chunk*CHUNK) never underflows.
+          // RDNA2 default: dispatch only the visible chunks for each token.
           for (uint32_t t = 0; t < T; ++t) {
             const uint32_t nt = pos0 + t + 1;
             const uint32_t chunksT = (nt + AttnChunk - 1) / AttnChunk;
@@ -1708,7 +1725,9 @@ void Model::qwen4_record_qsa_layer(const std::string &p, uint32_t attnIdx, uint6
       QsaTopkPush tk{R("qsa_scores"), R("qsa_sel"), pos0, scoreStride, qsaTop};
       gpu_.dispatch(pipe_.at(q4_topk_key(maxRealPools, scoreStride)), tk, T);
       gpu_.barrier();
-      if (!verifyMode || !gpu_.info().cooperativeMatrix) {
+      // Per-row attention keeps other draft rows out of this query's pool grouping.
+      static const bool qsaVerifyPerRow = qsa_verify::enabled(std::getenv("HX_QSA_VERIFY_PER_ROW"));
+      if (qsa_verify::use_per_row(verifyMode, gpu_.info().cooperativeMatrix, qsaVerifyPerRow)) {
         const uint32_t chunks = qsaTop / 32u;
         QsaAttnPush sa{R("q"), kc, vc, R("qsa_sel"), R("part"), gateBase,
                        c.heads, c.kvHeads, pos0, opt_.capacity, chunks, qsaTop, QW};
@@ -1723,7 +1742,7 @@ void Model::qwen4_record_qsa_layer(const std::string &p, uint32_t attnIdx, uint6
         QsaUnionPush un{R("qsa_sel"), R("qsa_union"), R("qsa_union_cnt"), pos0, T, qsaTop, QsaMaxUnion};
         gpu_.dispatch(pipe_["q4_qsa_union"], un, 1u);
         gpu_.barrier();
-        const uint32_t chunks = T * (qsaTop / 32u) + 1u;
+        const uint32_t chunks = qsa_verify::grouped_chunks(maxRealPools, T, qsaTop);
         QsaAttnBPush sab{R("q"), kc, vc, R("qsa_union"), R("qsa_union_cnt"), R("part"),
                          c.heads, c.kvHeads, pos0, opt_.capacity, chunks, 0u};
         gpu_.dispatch(pipe_.at("q4_qsa_attn_b" + std::to_string(T)), sab, c.kvHeads, chunks);
@@ -1834,7 +1853,13 @@ void Model::qwen4_record_qsa_layer(const std::string &p, uint32_t attnIdx, uint6
 void Model::qwen4_layer_decode(uint32_t i, uint32_t pos0, uint32_t gdnIdx, uint32_t attnIdx,
                                bool normDone, uint64_t nextNormW) {
   const auto &c = ck_.config();
-  const uint32_t H = c.hidden, F = c.expertFf, E = c.topK, HC = c.hcCount, HCD = HC * H;
+  const uint32_t H = c.hidden, F = c.expertFf, HC = c.hcCount, HCD = HC * H;
+  static const uint32_t requested = decode_topk::single_token_count(std::getenv("HX_DECODE_TOPK"), UINT32_MAX);
+  const uint32_t E = std::min(requested, c.topK);
+  static const bool preserveTopkMass = [] {
+    const char *value = std::getenv("HX_TOPK_MASS_PRESERVE");
+    return std::atoi(value ? value : "0") != 0;
+  }();
   const uint64_t S = scratch_.address;
   auto R = [&](const char *n) { return S + off_[n]; };
   const std::string p = T4(i);
@@ -1915,7 +1940,8 @@ void Model::qwen4_layer_decode(uint32_t i, uint32_t pos0, uint32_t gdnIdx, uint3
                 unitInScale_.count(sg.name) ? 0ull : addr(sg.inputScale), 0, 0, 0, sgA8, H, 0, 0, 0, Rec4k};
   gpu_.dispatch(pipe_["quant_2048"], q1s, 1);
   gpu_.barrier();
-  TopkPush tk{R("rlog"), R("sel"), R("wts"), c.experts, E};
+  TopkPush tk{R("rlog"), R("sel"), R("wts"),
+              decode_topk::router_experts(c.experts, E, c.topK, preserveTopkMass), E};
   gpu_.dispatch(pipe_["topk"], tk, 1);
   gpu_.barrier();
   stamp("router");
@@ -2802,11 +2828,12 @@ void Model::qwen4_layer_decode_batch(uint32_t i, const std::vector<BatchSlotRef>
   gpu_.barrier();
   const uint32_t gxGu = isExl3Moe ? (F / 128u) : ((2 * F) / 4);
   const uint32_t gxDn = isExl3Moe ? (H / 128u) : (H / 8);
+  stamp("router");
   GroupSmallPush gr{R("sel"), R("cnt"), R("off"), R("rtok"), R("rexp"), R("pos"), R("actExp"),
                     R("ind"), Tn, bE, c.experts, gxGu, gxDn};
   gpu_.dispatch(pipe_["group_small"], gr, 1);
   gpu_.barrier();
-  stamp("router");
+  stamp("moe.group");
 
   if (isExl3Moe) {
     const sq::Weight &uw = ck_.weight(p + "moe.experts.0.up");
@@ -2831,6 +2858,7 @@ void Model::qwen4_layer_decode_batch(uint32_t i, const std::vector<BatchSlotRef>
     Exl3QuantGuPush qg{R("cur"), addr(gw.suh), addr(uw.suh), R("rexp"), R("rtok"), receG, receU, H, bE, H, Rec4k};
     gpu_.dispatch(pipe_.at(qgu), qg, Tn * bE);
     gpu_.barrier();
+    stamp("moe.quant1");
     Exl3GemvBPush gu{addr(gw.core), receG, addr(gw.svh), R("gu"), R("actExp"), R("cnt"), R("off"),
                      H, F, gStrideB, Rec4k, 2 * F, 0u, Tn};
     gpu_.dispatch_indirect(pipe_.at(gPipe), gu, batch_, boff_["ind"]);
@@ -2840,17 +2868,20 @@ void Model::qwen4_layer_decode_batch(uint32_t i, const std::vector<BatchSlotRef>
     GemvI8BPush gsg{addr(sgw.core), R("recd"), addr(sgw.outputScale), R("gus"), H, 2 * F, Rec4k, 2 * F};
     gpu_.dispatch(i8Bt, gsg, (2 * F + 3) / 4);
     gpu_.barrier();
+    stamp("moe.gateup");
     Exl3QuantPush qd{R("gu"), addr(dw.suh), R("rexp"), 0, R("rece"), F, 2 * F, Rec4k, 0};
     gpu_.dispatch(pipe_.at(q512), qd, Tn * bE);
     QuantPush qsd{R("gus"), sdw.rotated ? addr(sdw.signs) : 0ull, sdSi, 0, 0, 0, R("recd"), F, 2 * F, 0, 0, Rec4k};
     gpu_.dispatch(pipe_["quant_swiglu_512"], qsd, Tn);
     gpu_.barrier();
+    stamp("moe.quant2");
     Exl3GemvBPush dn{addr(dw.core), R("rece"), addr(dw.svh), R("yd"), R("actExp"), R("cnt"), R("off"),
                      F, H, dStrideB, Rec4k, H, 0u, Tn};
     gpu_.dispatch_indirect(pipe_.at(dPipe), dn, batch_, boff_["ind"] + 12);
     GemvI8BPush gsd{addr(sdw.core), R("recd"), addr(sdw.outputScale), R("ys"), F, H, Rec4k, H};
     gpu_.dispatch(i8Bt, gsd, (H + 3) / 4);
     gpu_.barrier();
+    stamp("moe.down");
   }
   HcCombinePush hc2{R("res"), R("yd"), R("ys"), R("wts"), R("pos"), R("hc_inj"), nextNormW, R("xn"),
                     nextNormW ? R("recd") : 0ull, H, bE, nextNormW ? Rec8k : 0u, c.eps};
@@ -3976,7 +4007,8 @@ std::vector<float> Model::qwen4_step(uint32_t token, int stopAfter) {
   return logits;
 }
 
-void Model::qwen4_prefill(const std::vector<uint32_t> &ids, const std::vector<ImageSpan> *images) {
+void Model::qwen4_prefill(const std::vector<uint32_t> &ids, const std::vector<ImageSpan> *images,
+                           bool needLogits) {
   if (ids.empty()) return;
   const auto &c = ck_.config();
   const uint32_t H = c.hidden, HC = c.hcCount, HCD = HC * H;
@@ -4272,7 +4304,7 @@ void Model::qwen4_prefill(const std::vector<uint32_t> &ids, const std::vector<Im
           for (uint32_t j = 0; j <= t % 32; ++j) lpOut_[c0 + base + j] = v[j];
         }
       }
-    } else if (lastChunk) {
+    } else if (lastChunk && needLogits) {
       qwen4_head(BA + boff_["xn"] + uint64_t(Tn - 1) * HCD * 2, 1, io_.address + ioLogitsOff_, false, false, false);
       stamp("head");
       gpu_.host_barrier();
@@ -4285,6 +4317,8 @@ void Model::qwen4_prefill(const std::vector<uint32_t> &ids, const std::vector<Im
     } else {
       gpu_.submit_wait();
       collect_timing();
+      // Never let a following sampler consume logits from an earlier feed.
+      if (lastChunk) lastLogits_.clear();
     }
     emit_prefill_progress(c0, Tn, nAll, c.layers, c.layers);
 

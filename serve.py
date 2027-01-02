@@ -62,10 +62,14 @@ PIN_MAX_TOKENS = 32768 # cap pinned KV VRAM (~640 MiB max per slot)
 # model+state is ~15.8 GiB at default chunk=2048; each active slot also commits KV/QSA slabs as it grows.
 # A single long context is allowed (exclusive), while concurrent multi-batch slots
 # stay within a bounded token budget and are freed when the batch becomes idle.
+MB_JOIN_SHORT = os.environ.get("HX_MB_JOIN_SHORT", "0") == "1"
 MB_LONG_PROMPT_TOKENS = int(os.environ.get("HX_MB_LONG_PROMPT_TOKENS", "32768"))
 MB_MAX_ACTIVE_TOKENS = int(os.environ.get("HX_MB_MAX_ACTIVE_TOKENS", "150000"))
 MB_OUTPUT_RESERVE = int(os.environ.get("HX_MB_OUTPUT_RESERVE", "8192"))
 MB_MIN_FREE_MIB = int(os.environ.get("HX_MB_MIN_FREE_MIB", "1536"))
+# Opt in to shorter first-token latency at the cost of more feed calls.
+MB_SHORT_PREFILL = os.environ.get("HX_MB_SHORT_PREFILL", "0") == "1"
+MB_PIN_PRIORITY = os.environ.get("HX_MB_PIN_PRIORITY") == "1"
 # Fair decode time slice per prefill chunk in multi-batch mode: after a prefill
 # chunk, run decode rounds until their elapsed time reaches this multiple of the
 # chunk time (capped by max rounds). Prevents 1 token/slot per prefill chunk
@@ -86,6 +90,7 @@ MEM_RESERVE_MIB = int(os.environ.get("HX_MEM_RESERVE_MIB", "512"))
 MEM_BUDGET_MIB = int(os.environ.get("HX_MEM_BUDGET_MIB", "0"))
 LONG_FREE_SNAPSHOTS = os.environ.get("HX_LONG_FREE_SNAPSHOTS", "1") != "0"
 MULTI_BATCH_LONG = os.environ.get("HX_MULTI_BATCH_LONG", "1") != "0"
+MB_SHORT_WITH_LONG = os.environ.get("HX_MB_SHORT_WITH_LONG", "0") == "1"
 LONG_KEEP_CHECKPOINTS = os.environ.get("HX_LONG_KEEP_CHECKPOINTS", "0") == "1"
 LONG_MEMORY_GUARD = os.environ.get("HX_LONG_MEMORY_GUARD", "1") != "0"
 ACTIVE_SYS_SLOT = PIN_SLOTS + 0
@@ -124,6 +129,14 @@ def _is_slots_request(path):
     return path.split("?", 1)[0].rstrip("/") == "/slots"
 
 
+def _mb_solo_chunk(req, chunk, cap, solo):
+    """Bound startup latency and amortize later dispatches on idle queues."""
+    fed = req["pos"] - req["prefill_start"]
+    if not solo or fed < 2 * chunk:
+        return chunk
+    return max(chunk, min(cap, 2 * chunk))
+
+
 def _http_url(host, port):
     host = host or "0.0.0.0"
     if ":" in host:
@@ -156,6 +169,27 @@ def _engine_memory_ok(e, tokens, reason=""):
     return fn(cost, reason)
 
 
+def _mb_can_admit_short(req, active, avail):
+    """Check a non-long candidate after the scheduler has found a free slot."""
+    if avail is not None and avail < MB_MIN_FREE_MIB:
+        return False
+    long_active = any(max(len(r["prompt"]), int(r.get("pos", 0))) > MB_LONG_PROMPT_TOKENS
+                      for r in active)
+    if not long_active:
+        reserve = sum(_mb_reserved_tokens(r) for r in active) + _mb_reserved_tokens(req)
+        return reserve <= MB_MAX_ACTIVE_TOKENS
+
+    if not (MB_SHORT_WITH_LONG and MULTI_BATCH_LONG and len(active) == 1
+            and len(req["prompt"]) <= 8192 and req["limit"] <= 4096
+            and avail is not None and avail >= 4096):
+        return False
+    # pos can stop advancing at the end of prefill. Count the entire output
+    # allowance, including tokens already decoded, for this exception only.
+    budget = sum(max(len(r["prompt"]), int(r.get("pos", 0))) + int(r["limit"])
+                 for r in (active[0], req))
+    return budget <= min(MB_MAX_ACTIVE_TOKENS, 100000)
+
+
 @contextlib.contextmanager
 def _exclusive_after_mb(e):
     """Acquire Engine.lock for a long single request, draining _mb_reqs first."""
@@ -171,10 +205,110 @@ def _exclusive_after_mb(e):
         e.lock.release()
 
 
+def _mb_best_pin(pinned, prompt, align_gdn=False):
+    """Return the longest pinned strict prefix of prompt, preserving first ties."""
+    best_pin, best_lcp = None, 0
+    for ps, pinfo in list(pinned.items()):
+        ptoks = pinfo.get("tokens", [])
+        n = len(ptoks)
+        if align_gdn and not _mb_snapshot_eligible(n, len(prompt)):
+            continue
+        if n <= best_lcp or n >= len(prompt):
+            continue
+        if ptoks[0] != prompt[0] or ptoks[-1] != prompt[n - 1]:
+            continue
+        # Geometric chunks trade some late-miss work for faster common hits.
+        # Bounded C-level comparisons avoid per-token Python overhead and huge copies.
+        checked = 0
+        chunk_end = min(64, n)
+        while ptoks[checked:chunk_end] == prompt[checked:chunk_end]:
+            if chunk_end == n:
+                best_pin, best_lcp = ps, n
+                break
+            checked = chunk_end
+            chunk_end = min(n, chunk_end * 4)
+
+    return best_pin, best_lcp
+
+
+MB_ALIGN_TOKENS = 32
+
+
+def _mb_align_sys_split(sys_split, prompt_len, pos=0):
+    """Return a safe aligned shared-prefix boundary, or zero when ineligible."""
+    if not PIN_MIN_TOKENS <= sys_split <= PIN_MAX_TOKENS:
+        return 0
+    if sys_split >= prompt_len - 1:
+        return 0
+    aligned = min(sys_split, prompt_len - 3) // MB_ALIGN_TOKENS * MB_ALIGN_TOKENS
+    # Keep two prefill tokens before the held final token.
+    if aligned <= pos or aligned < PIN_MIN_TOKENS:
+        return 0
+    return aligned
+
+
+def _mb_snapshot_eligible(snapshot_len, prompt_len):
+    """Snapshots must be aligned prefixes and leave at least two prefill tokens."""
+    return 0 < snapshot_len <= prompt_len - 3 and snapshot_len % MB_ALIGN_TOKENS == 0
+
+
+def _mb_aligned_chunk_end(pos, end, prefill_end):
+    """Align intermediate chunk lengths without stalling or dropping prompt input."""
+    if end >= prefill_end:
+        return end
+    length = end - pos
+    aligned = (length // MB_ALIGN_TOKENS) * MB_ALIGN_TOKENS
+    if aligned and aligned < length:
+        end = pos + aligned
+    # Do not strand exactly one prefill token; back off a full alignment unit if possible.
+    if prefill_end - end == 1 and end - pos > MB_ALIGN_TOKENS:
+        end -= MB_ALIGN_TOKENS
+    return end
+
+
 def _mb_reserved_tokens(req):
     cur = max(len(req["prompt"]), int(req.get("pos", 0)))
     want = min(max(0, int(req["limit"]) - int(req.get("emitted", 0))), MB_OUTPUT_RESERVE)
     return cur + want
+
+
+def _mb_priority_pin(pinned, prompt):
+    """Return the first slot whose tokens are the longest proper prompt prefix."""
+    best_slot, best_length = None, 0
+    for slot, info in list(pinned.items()):
+        tokens = info.get("tokens", [])
+        length = len(tokens)
+        if (best_length < length < len(prompt) and (length < 8 or tokens[:8] == prompt[:8])
+                and tokens == prompt[:length]):
+            best_slot, best_length = slot, length
+    return best_slot, best_length
+
+
+def _mb_pick_prefill(prefilling, pinned=None):
+    """Prefer least remaining work, with oldest-first fairness after eight skips."""
+    oldest = prefilling[0]
+    if len(prefilling) == 1:
+        oldest["prefill_skips"] = 0
+        return oldest
+    if not MB_SHORT_PREFILL:
+        return oldest
+    skips = oldest.get("prefill_skips", 0)
+    if skips >= 8:
+        oldest["prefill_skips"] = 0
+        return oldest
+
+    def remaining(record):
+        work = len(record["prompt"]) - record["pos"]
+        if (pinned is not None and record.get("state") == "prefill_init"
+                and len(record["prompt"]) <= 2048):
+            _, prefix = _mb_priority_pin(pinned, record["prompt"])
+            if prefix >= 64:
+                work = min(work, len(record["prompt"]) - prefix)
+        return work
+
+    chosen = min(prefilling, key=remaining)
+    oldest["prefill_skips"] = 0 if chosen is oldest else skips + 1
+    return chosen
 
 
 def model_fingerprint(path):
@@ -238,6 +372,30 @@ def _is_worker_input_error(message):
     return any(marker in message for marker in WORKER_INPUT_ERRORS)
 
 
+def _suffix_drafts(hist, cur_tok, max_k=3):
+    """Longest then most recent 2..4 token match with a known continuation."""
+    n = len(hist)
+    if n < 4:
+        return []
+    start = max(0, n - 4096)
+    # Search by the last token once. A candidate ending at n-1 has no draft.
+    # Only inspect preceding tokens within the original 4096-token window.
+    best, after = 1, 0
+    for end in range(n - 2, start, -1):
+        if hist[end] != cur_tok or hist[end - 1] != hist[-1]:
+            continue
+        length = 2
+        if end >= start + 2 and hist[end - 2] == hist[-2]:
+            length = 3
+            if end >= start + 3 and hist[end - 3] == hist[-3]:
+                length = 4
+        if length > best:
+            best, after = length, end + 1
+            if best == 4:
+                break
+    return hist[after:after + max_k] if after else []
+
+
 class Engine:
     """The C++ worker process and the token sequence its state holds."""
 
@@ -267,6 +425,7 @@ class Engine:
         self.capacity = 0
         self.vocab = 0
         self.spec_k = 0
+        self._mb_fuse_last = os.environ.get("HX_MB_FUSE_LAST", "0") == "1"
         self.vision = False
         self.eos = tuple(eos)
         self.model_fp = model_fingerprint(model)
@@ -313,6 +472,7 @@ class Engine:
         self._mb_thread = None
         self._mb_active_single = 0
         self._mb_chunk = max(128, int(os.environ.get("HX_PREFILL_CHUNK", "512")))
+        self._mb_solo_cap = max(0, int(os.environ.get("HX_MB_SOLO_CHUNK", "0")))
         self._mb_live_slot = 0
         # slot -> {"prefix": [...], "pos": int, "last_used": float}: state-only
         # snapshot at the end of a long prompt, used to resume the same slot
@@ -1476,12 +1636,7 @@ class Engine:
                             # in prefill_init. When disabled, serialize as before.
                             can_start = True if MULTI_BATCH_LONG else not active_now
                         elif can_start:
-                            long_active = any(max(len(r["prompt"]), int(r.get("pos", 0))) > MB_LONG_PROMPT_TOKENS
-                                              for r in active_now)
-                            reserve = sum(_mb_reserved_tokens(r) for r in active_now) + _mb_reserved_tokens(req)
-                            avail = _mem_available_mib()
-                            can_start = (not long_active and reserve <= MB_MAX_ACTIVE_TOKENS
-                                         and (avail is None or avail >= MB_MIN_FREE_MIB))
+                            can_start = _mb_can_admit_short(req, active_now, _mem_available_mib())
                         if can_start:
                             req["slot"] = self._mb_choose_free_slot(req["prompt"])
                             req["state"] = "prefill_init"
@@ -1517,31 +1672,24 @@ class Engine:
                 self.active = {}
                 self.live_owner = "active"
                 self.fg_saved_tokens = None
-                # M-A2: feed at most ONE 512-tok chunk of the oldest prefilling request so decoding never freezes
+                # Select one prefill per iteration, then give ready decoders a time slice.
                 prefill_s = 0.0
                 if prefilling:
                     t_pre = time.perf_counter()
-                    pr = prefilling[0]
+                    pr = _mb_pick_prefill(prefilling, self.pinned if MB_PIN_PRIORITY else None)
                     try:
                         sr = self.call(op="select_slot", slot=pr["slot"])
                         self._mb_live_slot = int(sr.get("slot", pr["slot"]))
+                        align_gdn = os.environ.get("HX_MB_ALIGN_GDN") == "1"
                         if pr["state"] == "prefill_init":
                             prompt = pr["prompt"]
                             slot = pr["slot"]
                             long_prompt = len(prompt) > MB_LONG_PROMPT_TOKENS
                             cache_pos = self._slot_match_len(slot, prompt)
+                            if align_gdn and not _mb_snapshot_eligible(cache_pos, len(prompt)):
+                                cache_pos = 0
                             # Reuse the longest matching pinned system/tools snapshot.
-                            best_pin, best_lcp = None, 0
-                            for ps, pinfo in list(self.pinned.items()):
-                                ptoks = pinfo.get("tokens", [])
-                                if len(ptoks) < len(prompt):
-                                    lcp = 0
-                                    mx = min(len(ptoks), len(prompt) - 1)
-                                    while lcp < mx and ptoks[lcp] == prompt[lcp]:
-                                        lcp += 1
-                                    if lcp == len(ptoks) and lcp > best_lcp:
-                                        best_lcp = lcp
-                                        best_pin = ps
+                            best_pin, best_lcp = _mb_best_pin(self.pinned, prompt, align_gdn=align_gdn)
                             if long_prompt:
                                 # Preserve parked slots/pins/sessions when they fit; evict
                                 # LRU caches only if the live heap/OS budget is short.
@@ -1578,20 +1726,44 @@ class Engine:
                                 self.call(op="reset")
                                 pr["pos"] = 0
                             pr["state"] = "prefill"
+                        # A restored prefix has not occupied any feed steps.
+                        pr.setdefault("prefill_start", pr["pos"])
                         # MS9: scale prefill chunk dynamically with active decoder count to cut p99 stutters.
                         with self._mb_cond:
                             n_dec = sum(1 for r in self._mb_reqs.values() if r["state"] == "decode" and not r["cancel"])
                         if n_dec == 0:
-                            step_chunk = len(pr["prompt"]) - 1
+                            # Bound the first feed too, so requests arriving during it
+                            # can be considered before the entire prompt has been fed.
+                            step_chunk = self._mb_chunk if MB_SHORT_PREFILL else len(pr["prompt"]) - 1
                         elif os.environ.get("HX_MB_DYNAMIC_CHUNK", "1") == "1":
                             dyn = 128 if n_dec >= 3 else (256 if n_dec == 2 else self._mb_chunk)
                             step_chunk = min(self._mb_chunk, dyn)
                         else:
                             step_chunk = self._mb_chunk
+                        if self._mb_solo_cap and not n_dec:
+                            # Recheck the queue between feeds, including requests
+                            # that have not been admitted to a slot yet.
+                            with self._mb_cond:
+                                solo = len(self._mb_reqs) == 1
+                            step_chunk = _mb_solo_chunk(pr, self._mb_chunk, self._mb_solo_cap, solo)
                         # MS6: capture the shared system/tool prefix at sys_split once, so a
                         # second concurrent agent can restore it instead of prefilling it again.
                         sys_split = int(pr.get("sys_split") or 0)
+                        if align_gdn:
+                            sys_split = _mb_align_sys_split(sys_split, len(pr["prompt"]), pr["pos"])
                         pin_target = 0
+                        # A short, fresh prompt with no other decoder can feed
+                        # its last token now. The scheduler enters single decode
+                        # under this same lock, so no other feed can invalidate
+                        # the logits before sampling. Keep cur unconsumed for
+                        # batch decoding, snapshots and restored prefixes.
+                        if (self._mb_fuse_last and not n_dec and not pr["pos"]
+                                and 1 < len(pr["prompt"]) <= min(self._mb_chunk, MB_LONG_PROMPT_TOKENS)
+                                and not PIN_MIN_TOKENS <= sys_split < len(pr["prompt"])):
+                            self.call(op="feed", ids=pr["prompt"])
+                            self.call(op="begin", stop=list(self.eos), **pr["sampling"])
+                            pr["began"] = True
+                            pr["pos"] = len(pr["prompt"])
                         if (os.environ.get("HX_MB_PREFIX_SHARE", "1") != "0"
                                 and not pr.get("pin_done") and PIN_MIN_TOKENS <= sys_split <= PIN_MAX_TOKENS
                                 and pr["pos"] < sys_split < len(pr["prompt"]) - 1):
@@ -1604,8 +1776,19 @@ class Engine:
                         end = min(len(pr["prompt"]) - 1, pr["pos"] + step_chunk)
                         if pin_target and end > pin_target:
                             end = pin_target
+                        if align_gdn:
+                            end = _mb_aligned_chunk_end(pr["pos"], end, len(pr["prompt"]) - 1)
                         if end > pr["pos"]:
-                            self.call(op="feed", ids=pr["prompt"][pr["pos"]:end])
+                            # Keep logits at snapshots and by default on the last prefill.
+                            skip_restore_head = (os.environ.get("HX_MB_SKIP_RESTORE_HEAD") == "1"
+                                                 and align_gdn and pr.get("prefill_start", 0) > 0
+                                                 and not MB_KEEP_SLOTS and not pin_target and not n_dec
+                                                 and end == len(pr["prompt"]) - 1
+                                                 and end - pr["pos"] >= 2)
+                            # The held last token is consumed by a normal feed or batch decode before sampling.
+                            need_logits = (end == pin_target or end == len(pr["prompt"]) - 1) and not skip_restore_head
+                            self.call(op="feed", ids=pr["prompt"][pr["pos"]:end],
+                                      need_logits=need_logits)
                             pr["pos"] = end
                         if pin_target and pr["pos"] == pin_target:
                             if not self._memory_ok_for(self._snapshot_cost(pin_target), f"mb pin@{pin_target}"):
@@ -1658,25 +1841,46 @@ class Engine:
         """Decode one multi-batch request through the single-slot speculative path."""
         try:
             self.call(op="select_slot", slot=r["slot"])
+            early_tok = None
             if not r.get("began"):
                 self.call(op="feed", ids=[r["cur"]])
-                self.call(op="begin", stop=list(self.eos), **r["sampling"])
+                begin_kw = dict(r["sampling"])
+                begin_kw["resume_batch_seen"] = r["emitted"] > 0
+                if r["emitted"] == 0 and os.environ.get("HX_MB_EARLY_FIRST") == "1":
+                    begin_kw["early_first"] = True
+                begin_msg = self.call(op="begin", stop=list(self.eos), **begin_kw)
                 r["began"] = True
+                if begin_kw.get("early_first") and "first_tok" in begin_msg:
+                    early_tok = begin_msg["first_tok"]
+                    if isinstance(early_tok, bool) or not isinstance(early_tok, int) or early_tok < 0:
+                        raise ValueError("malformed begin first_tok")
+                    r["q"].put(("tok", early_tok))
             if self.spec_k > 0 and (r["limit"] - r["emitted"]) >= 2:
                 msg = self.call(op="next_spec", max=r["limit"] - r["emitted"])
+                if early_tok is not None and (not msg["toks"] or len(msg["toks"]) != len(msg["consumed"])):
+                    raise ValueError("missing or malformed early token confirmation")
                 for tok, c in zip(msg["toks"], msg["consumed"]):
+                    if early_tok is not None:
+                        if type(tok) is not int or tok != early_tok:
+                            raise ValueError("begin first_tok mismatch")
+                        early_tok = None
+                    else:
+                        r["q"].put(("tok", tok))
                     r["emitted"] += 1
                     r["cur"] = tok
-                    r["q"].put(("tok", tok))
                     if (not c) or (tok in self.eos) or (r["emitted"] >= r["limit"]):
                         self._mb_retire(r)
                         return
             else:
                 msg = self.call(op="next")
                 tok = msg["tok"]
+                if early_tok is not None:
+                    if type(tok) is not int or tok != early_tok:
+                        raise ValueError("begin first_tok mismatch")
+                else:
+                    r["q"].put(("tok", tok))
                 r["emitted"] += 1
                 r["cur"] = tok
-                r["q"].put(("tok", tok))
                 if (not msg["consumed"]) or (tok in self.eos) or (r["emitted"] >= r["limit"]):
                     self._mb_retire(r)
                     return
@@ -1694,7 +1898,7 @@ class Engine:
         re-feed the last emitted token and silently drop the pending one.
         """
         try:
-            msg = self.call(op="take_pending")
+            msg = self.call(op="take_pending", save_batch_seen=True)
             if not msg.get("ok"):
                 raise RuntimeError(f"take_pending failed: {msg}")
             tok = msg["tok"]
@@ -1702,7 +1906,7 @@ class Engine:
             r["cur"] = tok
             r["began"] = False
             r["single_proto"] = False
-            r["mb_seen_reset"] = True
+            r["mb_seen_reset"] = not msg.get("batch_seen_saved", False)
             r["q"].put(("tok", tok))
             if tok in self.eos or r["emitted"] >= r["limit"]:
                 self._mb_retire(r)
@@ -1741,19 +1945,6 @@ class Engine:
             )
             drafts = None
             if use_bspec:
-                def _suffix_drafts(hist, cur_tok, max_k=3):
-                    n = len(hist)
-                    if n < 4:
-                        return []
-                    start = max(0, n - 4096)
-                    for klen in (4, 3, 2):
-                        if n < klen:
-                            continue
-                        pat = hist[n - klen + 1:] + [cur_tok]
-                        for i in range(n - klen - 1, start - 1, -1):
-                            if hist[i:i + klen] == pat and (i + klen) < n:
-                                return hist[i + klen:min(n, i + klen + max_k)]
-                    return []
                 max_k_env = max(1, min(3, int(os.environ.get("HX_BATCH_SPEC_MAXK", "3"))))
                 dlists = [_suffix_drafts(r.get("history", []), r["cur"], max_k_env) for r in decoding]
                 # MS5: use K=2..3 on B=2 when both slots have strong multi-token suffix matches.
@@ -1838,6 +2029,17 @@ class Engine:
             with self._mb_cond:
                 decoding = [r for r in self._mb_reqs.values()
                             if r["state"] == "decode" and not r["cancel"]]
+                if MB_JOIN_SHORT:
+                    # Only shorten bursts for a group of one-chunk requests.
+                    # A queued request may be blocked by long-context admission
+                    # even with a free slot. Keep the decode budget in that case.
+                    limit = min(self._mb_chunk, MB_LONG_PROMPT_TOKENS)
+                    live = [r for r in self._mb_reqs.values() if not r["cancel"]]
+                    if (all(len(r["prompt"]) <= limit for r in live)
+                            and any(r["state"] in ("prefill_init", "prefill")
+                                    or (r["state"] == "queued" and self._mb_free)
+                                    for r in live)):
+                        break
             if budget_s <= 0.0 or decode_s >= budget_s:
                 break
         return rounds
@@ -1987,6 +2189,37 @@ def _string_params(tools):
     return out
 
 
+def _boolean_params(tools):
+    """Return boolean-typed properties only for unambiguous tool names."""
+    declarations = {}
+    for t in tools or []:
+        fn = t.get("function", t) if isinstance(t, dict) else None
+        if not isinstance(fn, dict) or not isinstance(fn.get("name"), str):
+            continue
+        declarations.setdefault(fn["name"], []).append(fn)
+    out = {}
+    for name, fns in declarations.items():
+        if len(fns) != 1:
+            continue
+        params = fns[0].get("parameters")
+        props = params.get("properties") if isinstance(params, dict) else None
+        if isinstance(props, dict):
+            out[name] = {key for key, schema in props.items()
+                         if isinstance(schema, dict) and schema.get("type") == "boolean" and not _is_string_schema(schema)}
+    return out
+
+
+def _normalize_booleans(args, boolean_params):
+    for key, value in args.items():
+        if key in boolean_params and isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized == "true":
+                args[key] = True
+            elif normalized == "false":
+                args[key] = False
+    return args
+
+
 JSON_TOOL_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.S | re.I)
 
 
@@ -2023,6 +2256,7 @@ def _json_tool_call_fallback(text, tools):
     if len(matches) != 1:
         return None
     name, args = matches[0]
+    args = _normalize_booleans(args, _boolean_params(tools).get(name, set()))
     call = {"id": "call_" + uuid.uuid4().hex[:24], "type": "function",
             "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}}
     return "", [call]
@@ -2033,6 +2267,7 @@ def parse_tool_calls(text, tools=None):
     # arrays, objects) except where the tool's schema says the parameter is a string: there "42",
     # "true" or the body of a .json file must stay text (issue #14).
     strings = _string_params(tools)
+    booleans = _boolean_params(tools)
     calls = []
     for m in TOOL_RE.finditer(text):
         args = {}
@@ -2046,6 +2281,7 @@ def parse_tool_calls(text, tools=None):
                 args[p.group(1)] = json.loads(v)
             except ValueError:
                 args[p.group(1)] = v
+        args = _normalize_booleans(args, booleans.get(m.group(1).strip(), set()))
         calls.append({"id": "call_" + uuid.uuid4().hex[:24], "type": "function",
                       "function": {"name": m.group(1).strip(), "arguments": json.dumps(args, ensure_ascii=False)}})
     if calls:

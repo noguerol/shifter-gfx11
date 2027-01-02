@@ -3,7 +3,7 @@
 //   {"op":"reset"}
 //   {"op":"snapshot","slot":0,"kv":false} / {"op":"restore","slot":0} -> {"ok":bool,"pos":..}
 //   {"op":"save_snapshot","slot":0,"path":"..."} / {"op":"load_snapshot","slot":0,"path":"..."} -> {"ok":bool}
-//   {"op":"feed","ids":[...]}             -> {"pos":..}  (consumes the tokens)
+//   {"op":"feed","ids":[...][,"need_logits":false]} -> {"pos":..}  (consumes the tokens)
 //   {"op":"begin","stop":[ids],"temperature":..,"top_k":..,"top_p":..,
 //    "min_p":..,"presence_penalty":..,"repetition_penalty":..,"seed":..}  -> sampling for a request
 //   {"op":"next"[,"force_token":id]}  -> {"tok":id,"consumed":bool,"pos":..}
@@ -12,7 +12,10 @@
 
 #include "sampler.hpp"
 #include "hx_lookup.hpp"
+#include "adaptive_k.hpp"
+#include "mtp_extend.hpp"
 #include <cstdlib>
+#include <cstring>
 
 #include <nlohmann/json.hpp>
 
@@ -78,6 +81,7 @@ int serve_stdio(Model &m) {
   std::mt19937_64 rng(0x5eed);
   SampleParams sp;
   std::unordered_set<uint32_t> stop, seen;
+  std::unordered_map<int32_t, std::unordered_set<uint32_t>> slotSeen;
   std::optional<uint32_t> pendingTok;
   // shifter-gfx11: reuse verification rows and optional exact suffix proposals.
   std::vector<std::vector<float>> tlogits;
@@ -91,6 +95,13 @@ int serve_stdio(Model &m) {
   // whose first token the neural drafter also proposed.
   const std::string lookupMode = lookupEnv ? std::string(lookupEnv) : "";
   const bool useLookup = (lookupMode == "1" || lookupMode == "agree") && (m.is_qwen4() || m.is_inkling());
+  const char *extendEnv = std::getenv("HX_MTP_EXTEND");
+  const bool mtpExtend = extendEnv && std::string(extendEnv) == "1";
+  const char *adaptiveEnv = std::getenv("HX_ADAPTIVE_K");
+  const bool adaptiveEnabled = adaptiveEnv && std::strcmp(adaptiveEnv, "1") == 0 &&
+      m.is_qwen4() && m.spec_k() == 4 && !m.dspark_enabled();
+  const char *patient = std::getenv("HX_ADAPTIVE_PATIENT");
+  AdaptiveK adaptiveK(adaptiveEnabled, patient && std::string(patient) == "1");
   {
     const auto gm = m.gpu_memory();
     reply({{"ready", true}, {"vocab", m.config().vocab}, {"capacity", m.capacity()},
@@ -128,6 +139,7 @@ int serve_stdio(Model &m) {
                {"snapshot_bytes", m.snapshot_bytes()},
                {"caps", {{"force_token", true}, {"mem_info_live", true}}}});
       } else if (op == "reset") {
+        adaptiveK.reset();
         m.reset();
         lookup.clear();
         pendingTok.reset();
@@ -140,6 +152,7 @@ int serve_stdio(Model &m) {
         reply({{"ok", true}, {"pos", m.position()}, {"kv", kv}, {"cow", parent >= 0 && prefixPos > 0},
                {"bytes", m.snapshot_bytes()}});
       } else if (op == "restore") {
+        adaptiveK.reset();
         lookup.clear();
         bool ok = m.restore(r.value("slot", 0u));
         pendingTok.reset();
@@ -160,6 +173,7 @@ int serve_stdio(Model &m) {
         m.release_idle_slots();
         reply({{"ok", true}});
       } else if (op == "decode_batch") {
+        adaptiveK.reset();
         // F4 + M-A1 + M-A6: batched multi-slot decode sharing all dense, MoE (deduped), and head weights.
         auto slots = r.at("slots").get<std::vector<int32_t>>();
         auto ids = r.at("ids").get<std::vector<uint32_t>>();
@@ -170,11 +184,12 @@ int serve_stdio(Model &m) {
         if (!ok) {
           reply({{"ok", false}});
         } else {
+          if (auto tm = m.last_timing(); !tm.empty())
+            std::fprintf(stderr, "decode_batch timing %s\n", json({{"batch", slots.size()}, {"ms", tm}}).dump().c_str());
           // Anti-looping fix: respect optional per-batch/per-slot sampling (temp/top_k/top_p/penalties)
           // instead of pure greedy argmax when running multi-slot concurrent agents.
           json toks = json::array();
           bool hasSampling = r.contains("sampling") && r["sampling"].is_array() && r["sampling"].size() == logits.size();
-          static std::unordered_map<int32_t, std::unordered_set<uint32_t>> slotSeen;
           for (size_t bi = 0; bi < logits.size(); ++bi) {
             auto &row = logits[bi];
             if (hasSampling) {
@@ -203,6 +218,7 @@ int serve_stdio(Model &m) {
           reply({{"ok", true}, {"toks", toks}, {"ms", ms}, {"pos", m.position()}});
         }
       } else if (op == "decode_batch_spec") {
+        adaptiveK.reset();
         // Multi-slot speculative decode (B=2, K=1 => Tn=4 <= MaxVerify): shares all weights across
         // current tokens and K=1 lookahead drafts per slot with zero-copy GDN/PLE state swap on accept.
         auto slots = r.at("slots").get<std::vector<int32_t>>();
@@ -224,7 +240,6 @@ int serve_stdio(Model &m) {
           };
           const size_t B = slots.size();
           bool hasSampling = r.contains("sampling") && r["sampling"].is_array() && r["sampling"].size() == B;
-          static std::unordered_map<int32_t, std::unordered_set<uint32_t>> specSlotSeen;
           std::vector<uint8_t> acc(B, 0);
           json toks = json::array();
           json accepted = json::array();
@@ -238,7 +253,7 @@ int serve_stdio(Model &m) {
               bsp.minP = sj.value("min_p", 0.0f);
               bsp.presence = sj.value("presence_penalty", 0.0f);
               bsp.repetition = sj.value("repetition_penalty", 1.0f);
-              auto &sSet = specSlotSeen[slots[b]];
+              auto &sSet = slotSeen[slots[b]];
               if (sj.value("reset_seen", false)) sSet.clear();
               // Exact rejection sampling for deterministic draft d:
               // P(chosen == d) == p_target(d); P(chosen | chosen != d) == renormalized p_target \ {d}.
@@ -273,6 +288,7 @@ int serve_stdio(Model &m) {
           reply({{"ok", true}, {"toks", toks}, {"accepted", accepted}, {"ms", ms}, {"pos", m.position()}});
         }
       } else if (op == "decode_batch_spec_k") {
+        adaptiveK.reset();
         // MS5: general multi-slot K-draft speculative verify (B * (K+1) <= MaxVerify=8),
         // zero-copy GDN/PLE state swap on exact keep count per slot.
         auto slots = r.at("slots").get<std::vector<int32_t>>();
@@ -295,13 +311,12 @@ int serve_stdio(Model &m) {
           const size_t B = slots.size();
           const size_t K = drafts[0].size();
           bool hasSampling = r.contains("sampling") && r["sampling"].is_array() && r["sampling"].size() == B;
-          static std::unordered_map<int32_t, std::unordered_set<uint32_t>> specKSeen;
           std::vector<uint32_t> keep(B, 1u);
           json toks = json::array();
           json keeps = json::array();
           for (size_t b = 0; b < B; ++b) {
             SampleParams bsp;
-            auto &sSet = specKSeen[slots[b]];
+            auto &sSet = slotSeen[slots[b]];
             if (hasSampling) {
               const auto &sj = r["sampling"][b];
               bsp.temperature = sj.value("temperature", 0.0f);
@@ -354,6 +369,7 @@ int serve_stdio(Model &m) {
                {"capacity", m.capacity()},
                {"pos", m.position()}});
       } else if (op == "feed") {
+        adaptiveK.reset();
         auto ids = r["ids"].get<std::vector<uint32_t>>();
         if (m.position() + ids.size() > m.capacity())
           throw std::runtime_error("context capacity exceeded");
@@ -401,7 +417,7 @@ int serve_stdio(Model &m) {
           tempVis.reset(); // Immediately free on-demand vision GPU memory before text prefill!
           m.prefill_multimodal(ids, spans);
         } else {
-          m.prefill(ids);
+          m.prefill(ids, r.value("need_logits", true));
         }
         if (useLookup) lookup.append(ids);
         double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -413,6 +429,7 @@ int serve_stdio(Model &m) {
         }
         reply({{"pos", m.position()}, {"seconds", s}});
       } else if (op == "begin") {
+        adaptiveK.reset();
         sp = SampleParams{};
         sp.temperature = r.value("temperature", 0.0f);
         sp.topK = r.value("top_k", 0u);
@@ -429,9 +446,17 @@ int serve_stdio(Model &m) {
           for (auto &t : r["stop"])
             stop.insert(t.get<uint32_t>());
         seen.clear();
+        if (r.value("resume_batch_seen", false))
+          seen.swap(slotSeen[m.active_slot()]);
         pendingTok.reset();
         streak = 0;
-        reply({{"ok", true}});
+        json beginReply = {{"ok", true}};
+        if (r.value("early_first", false) && !m.current_logits().empty()) {
+          // next or next_spec consumes this exact draw and updates seen once.
+          pendingTok = sample(m.current_logits(), sp, rng, seen);
+          beginReply["first_tok"] = *pendingTok;
+        }
+        reply(beginReply);
       } else if (op == "next") {
         const auto &logits = m.current_logits();
         if (logits.empty())
@@ -502,6 +527,8 @@ int serve_stdio(Model &m) {
         if (m.spec_k() > 0 && m.position() > 0 && maxNew > 1 && remCap > 1)
           K = std::min({m.spec_k(), m.max_verify() - 1, maxNew - 1, remCap - 1});
         K0 = K;
+        const bool adaptiveEligible = adaptiveEnabled && sp.temperature <= 0.f &&
+            sp.presence == 0.f && sp.repetition == 1.0f;
         if (K == 0) {
           m.step(tok0);
           if (useLookup) lookup.append({&tok0, 1});
@@ -526,12 +553,14 @@ int serve_stdio(Model &m) {
         float cumConf = 1.0f;
         std::span<const uint32_t> copied;
         const bool agreeMode = lookupMode == "agree";
+        // Approximate kernels may change tokens; this opt-in only adjusts K, not sampling.
         // Qwen: a fourth draft pays off on literal copies and loses on prose.
         const bool wide = !m.is_qwen4() || !useLookup || !streakNeed || streak >= streakNeed;
         if (useLookup && sp.temperature <= 0.f && !agreeMode && wide)
-          copied = lookup.propose(tok0, K);
-        // A wide Qwen verify is profitable for copies but can waste a fourth
-        // MTP pass on prose. Limit only the neural path, not the matcher.
+          copied = lookup.propose(tok0, K0);
+        // Adaptive K and the existing Qwen lookup cap apply only to neural drafts,
+        // after lookup has had the full legal width available.
+        K = adaptiveEligible && copied.empty() ? adaptiveK.limit(K0) : K0;
         if (useLookup && m.is_qwen4() && copied.empty()) K = std::min(K, 3u);
         if (!copied.empty() || m.dspark_enabled()) {
           auto props = copied.empty() ? m.dspark_draft_block(tok0, K)
@@ -545,10 +574,12 @@ int serve_stdio(Model &m) {
             if (stop.count(dtok)) break;
           }
         } else if (sp.temperature <= 0.f && sp.presence == 0.f && sp.repetition == 1.0f) {
+          const bool extendCandidate = mtpExtend && m.is_qwen4() && m.spec_k() == 4 &&
+                                       !agreeMode && K >= 3;
           for (uint32_t d = 0; d < K; ++d) {
             float peak = 1.0f;
             uint32_t dtok = m.mtp_draft_greedy(cur, m.position() - 1 + d, d > 0, useShort,
-                                               useConf ? &peak : nullptr);
+                                               (useConf || (d == 0 && extendCandidate)) ? &peak : nullptr);
             if (useConf) {
               cumConf *= peak;
               float dropThr = (d == 0) ? specConf[2] : specConf[1];
@@ -562,6 +593,9 @@ int serve_stdio(Model &m) {
             cur = dtok;
             if (stop.count(dtok)) break;
             if (useConf && specConf[0] > 0.f && cumConf < specConf[0]) break;
+            if (d == 0 && extendCandidate &&
+                mtp_extend_guard(peak, maxNew, remCap, m.max_verify()))
+              K = 6;
           }
         } else {
           for (uint32_t d = 0; d < K; ++d) {
@@ -688,6 +722,7 @@ int serve_stdio(Model &m) {
         reply({{"toks", outToks}, {"consumed", outConsumed},
                {"pos", m.position()}, {"drafted", drafted}, {"accepted", accepted},
                {"lookup", widened}, {"streak", streak}});
+        if (adaptiveEligible && copied.empty()) adaptiveK.round(K0, drafted, accepted, widened);
         streak = accepted == drafted ? streak + 1 : 0;
       } else if (op == "take_pending") {
         // Hand a request from the single-slot next_spec protocol to the
@@ -709,7 +744,13 @@ int serve_stdio(Model &m) {
           tok = sample(logits, sp, rng, seen);
           seen.insert(tok);
         }
-        reply({{"ok", true}, {"tok", tok}, {"pending", wasPending}});
+        bool savedBatchSeen = r.value("save_batch_seen", false);
+        if (savedBatchSeen) {
+          seen.swap(slotSeen[m.active_slot()]);
+          seen.clear();
+        }
+        reply({{"ok", true}, {"tok", tok}, {"pending", wasPending},
+               {"batch_seen_saved", savedBatchSeen}});
       } else {
         reply({{"error", "unknown op " + op}});
       }
