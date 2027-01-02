@@ -146,14 +146,17 @@ void main() {
       [[unroll]] for (uint h = 0; h < G; ++h) o4[h] = fma(vec4(pr[h][j]), v, o4[h]);
     }
     [[unroll]] for (uint r = 1u; r < 4u; ++r) {
-      if (qt == r)
-        [[unroll]] for (uint h = 0; h < G; ++h)
-          [[unroll]] for (uint c = 0; c < 4u; ++c) os[h][4u * dq + c] = o4[h][c];
-      barrier();
-      if (qt == 0u)
-        [[unroll]] for (uint h = 0; h < G; ++h)
-          [[unroll]] for (uint c = 0; c < 4u; ++c) o4[h][c] += os[h][4u * dq + c];
-      barrier();
+      // count is workgroup-uniform; skipping empty quarters can differ only in signed-zero bits.
+      if (count > r * (CHUNK / 4u)) {
+        if (qt == r)
+          [[unroll]] for (uint h = 0; h < G; ++h)
+            [[unroll]] for (uint c = 0; c < 4u; ++c) os[h][4u * dq + c] = o4[h][c];
+        barrier();
+        if (qt == 0u)
+          [[unroll]] for (uint h = 0; h < G; ++h)
+            [[unroll]] for (uint c = 0; c < 4u; ++c) o4[h][c] += os[h][4u * dq + c];
+        barrier();
+      }
     }
     if (qt == 0u)
       [[unroll]] for (uint h = 0; h < G; ++h) {
