@@ -83,6 +83,18 @@ export HX_HEAD_CASCADE=0        # must stay 0: =1 corrupts paths/XML
 
 Profiles: 32 GB → `--capacity 196608` + `CTX=196608` (4×192K); 24 GB cap-sim → `HX_MEM_BUDGET_MIB=20480`; 16 GB cap-sim → `HX_MEM_BUDGET_MIB=12288..13312`, `HX_MULTI_BATCH=0`, `--session-slots 0`. Endpoints: OpenAI `/v1/chat/completions`, `GET /slots`, `GET /debug/memory`. 35 W systemd: `SHIFTER_GFX11_WATTS=35`.
 
+### Optional Qwen4 single-token decode top-k
+
+`HX_DECODE_TOPK` optionally reduces expert selection for single-token Qwen4 decode steps, including one-token feeds. It does not affect batched prefill, MTP draft, multi-slot batch, or verify. Set exactly one digit from `1` to `8`. The value is capped at the model's configured topK. If absent or invalid, the default is unchanged. On a model selecting eight experts per token, `HX_TOPK_MASS_PRESERVE=1` keeps the top-8 denominator when selection is reduced.
+
+Use these settings to select six experts for decode, verification, and lookup copies.
+
+```sh
+export HX_DECODE_TOPK=6 HX_SPEC_TOPK=6 HX_SPEC_TOPK_COPY=6 HX_SPEC_ADAPTIVE=0
+```
+
+Equal counts do not guarantee identical outputs across execution paths.
+
 ## Limits
 
 - Minimum practical RAM: **24 GB**; 16 GB is experimental cap-sim only. Real 24/16 GB hardware pending.

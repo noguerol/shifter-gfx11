@@ -1,6 +1,7 @@
 // Qwen4-35B-A3B (Hyper-Connections + GDN sigmoid + QSA Lightning Indexer +
 // SSD-backed PLE n-gram embeddings + built-in QSA/HC MTP) on Vulkan.
 #include "model.hpp"
+#include "decode_topk.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1834,7 +1835,13 @@ void Model::qwen4_record_qsa_layer(const std::string &p, uint32_t attnIdx, uint6
 void Model::qwen4_layer_decode(uint32_t i, uint32_t pos0, uint32_t gdnIdx, uint32_t attnIdx,
                                bool normDone, uint64_t nextNormW) {
   const auto &c = ck_.config();
-  const uint32_t H = c.hidden, F = c.expertFf, E = c.topK, HC = c.hcCount, HCD = HC * H;
+  const uint32_t H = c.hidden, F = c.expertFf, HC = c.hcCount, HCD = HC * H;
+  static const uint32_t requested = decode_topk::single_token_count(std::getenv("HX_DECODE_TOPK"), UINT32_MAX);
+  const uint32_t E = std::min(requested, c.topK);
+  static const bool preserveTopkMass = [] {
+    const char *value = std::getenv("HX_TOPK_MASS_PRESERVE");
+    return std::atoi(value ? value : "0") != 0;
+  }();
   const uint64_t S = scratch_.address;
   auto R = [&](const char *n) { return S + off_[n]; };
   const std::string p = T4(i);
@@ -1915,7 +1922,8 @@ void Model::qwen4_layer_decode(uint32_t i, uint32_t pos0, uint32_t gdnIdx, uint3
                 unitInScale_.count(sg.name) ? 0ull : addr(sg.inputScale), 0, 0, 0, sgA8, H, 0, 0, 0, Rec4k};
   gpu_.dispatch(pipe_["quant_2048"], q1s, 1);
   gpu_.barrier();
-  TopkPush tk{R("rlog"), R("sel"), R("wts"), c.experts, E};
+  TopkPush tk{R("rlog"), R("sel"), R("wts"),
+              decode_topk::router_experts(c.experts, E, c.topK, preserveTopkMass), E};
   gpu_.dispatch(pipe_["topk"], tk, 1);
   gpu_.barrier();
   stamp("router");
